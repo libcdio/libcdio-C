@@ -889,6 +889,7 @@ _iso9660_dir_to_statbuf (iso9660_dir_t *p_iso9660_dir,
   int i_rr_fname = 0;
   lsn_t extent_lsn;
   bool first_extent;
+  size_t fname_size; /* bytes available at p_stat->filename */
 
   if (dir_len < sizeof(iso9660_dir_t)) return NULL;
 
@@ -923,30 +924,43 @@ _iso9660_dir_to_statbuf (iso9660_dir_t *p_iso9660_dir,
     cdio_warn("Couldn't calloc(1, %d)", stat_len);
     return NULL;
   }
+  /* A follow-up extent reuses the buffer allocated for the first extent's
+     name, which may be shorter than this record's name. Only rely on the
+     space taken by the name already stored there. */
+  if (first_extent)
+    fname_size = stat_len - sizeof(iso9660_stat_t);
+  else
+    fname_size = strlen(p_stat->filename) + 1;
   p_stat->type    = (p_iso9660_dir->file_flags & ISO_DIRECTORY)
     ? _STAT_DIR : _STAT_FILE;
 
   /* Test for gaps between extents. Important: Use previous .total_size */
   extent_lsn = from_733 (p_iso9660_dir->extent);
-  if (p_stat->total_size > 0) {
+  if (!first_extent) {
     cdio_utf8_t* p_psz_out = NULL;
-    /* This is a follow-up extent. Check for a gap. */
-    if (p_stat->lsn + p_stat->total_size / ISO_BLOCKSIZE != extent_lsn
-	|| p_stat->total_size % ISO_BLOCKSIZE) {
+    /* This is a follow-up extent. Check for a gap, unless the extents
+       so far were all empty. */
+    if (p_stat->total_size > 0
+	&& (p_stat->lsn + p_stat->total_size / ISO_BLOCKSIZE != extent_lsn
+	    || p_stat->total_size % ISO_BLOCKSIZE)) {
       /* Gap detected. Throw error. */
       cdio_warn("Non-contiguous data extents with '%s'", p_stat->filename);
       goto fail;
     }
-    /* Extent name is different. Throw error. This also prevents the
-       p_stat->filename string copy further down from overflowing. */
+    /* Extent name is different. Throw error. */
     if (!_iso9660_recname_to_cstring(&p_iso9660_dir->filename.str[1], i_fname,
-	&p_psz_out, NULL, u_joliet_level) || strcmp(p_psz_out, p_stat->filename)) {
+				     &p_psz_out, NULL, u_joliet_level)) {
+      cdio_warn("Can't convert the name of a data extent of '%s'",
+		p_stat->filename);
+      goto fail;
+    }
+    if (strcmp(p_psz_out, p_stat->filename)) {
       cdio_warn("Data extent name '%s' does not match original name '%s'", p_psz_out, p_stat->filename);
       free(p_psz_out);
       goto fail;
     }
     free(p_psz_out);
-  } else if (first_extent) {
+  } else {
     p_stat->lsn = extent_lsn;
   }
   /* Only now update .total_size */
@@ -991,7 +1005,7 @@ _iso9660_dir_to_statbuf (iso9660_dir_t *p_iso9660_dir,
 #endif
 
     if (i_rr_fname > 0) {
-      if (i_rr_fname > i_fname) {
+      if ((size_t) i_rr_fname + 1 > fname_size) {
 	/* realloc gives Valgrind errors */
 	iso9660_stat_t *p_stat_new =
 	  calloc(1, sizeof(iso9660_stat_t)+i_rr_fname+2);
@@ -999,11 +1013,14 @@ _iso9660_dir_to_statbuf (iso9660_dir_t *p_iso9660_dir,
 	  cdio_warn("Couldn't calloc(1, %d)", (int)(sizeof(iso9660_stat_t)+i_rr_fname+2));
 	  goto fail;
 	}
-	memcpy(p_stat_new, p_stat, stat_len);
+	memcpy(p_stat_new, p_stat, sizeof(iso9660_stat_t) + fname_size);
 	free(p_stat);
 	p_stat = p_stat_new;
       }
       strncpy(p_stat->filename, rr_fname, i_rr_fname+1);
+    } else if (!first_extent) {
+      /* The name was checked against the stored one above. Don't copy
+	 it again: this record's raw name can be longer than the buffer. */
     } else {
       if ('\0' == p_iso9660_dir->filename.str[1] && 1 == i_fname) {
 	strncpy (p_stat->filename, ".", strlen(".")+1);
@@ -1018,7 +1035,8 @@ _iso9660_dir_to_statbuf (iso9660_dir_t *p_iso9660_dir,
 	  goto fail;
       }
     }
-  } else {
+  } else if (first_extent) {
+    /* A follow-up extent keeps the first extent's name, see above */
     int i_inlen = i_fname;
 
     if (!_iso9660_recname_to_cstring(&p_iso9660_dir->filename.str[1],

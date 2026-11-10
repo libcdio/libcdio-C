@@ -650,6 +650,95 @@ out:
   return ret;
 }
 
+/* Copy multi_extent_8k.iso with the name of the file's first extent cut
+   to "M" and a NUL after the "M" in the name of every following extent.
+   The names still compare equal as C strings, but the following records'
+   raw names are longer than the buffer allocated for the first one, so
+   they must not be copied into it. */
+static int
+check_multiextent_name_length(void)
+{
+  static const char name[] = "MULTI_EXTENT_FILE.;1";
+  const size_t name_len = sizeof(name) - 1;
+  const char *source_name = DATA_DIR "/multi_extent_8k.iso";
+  char psz_tmp[64 + L_tmpnam];
+  FILE *source = NULL;
+  FILE *temp = NULL;
+  iso9660_t *p_iso = NULL;
+  CdioISO9660FileList_t *entries = NULL;
+  CdioListNode_t *entry;
+  uint8_t *image = NULL;
+  long size = 0, i;
+  unsigned int records = 0;
+  int created = 0;
+  int result = 1;
+
+  source = fopen(source_name, "rb");
+  if (!source || fseek(source, 0, SEEK_END) || (size = ftell(source)) <= 0
+      || fseek(source, 0, SEEK_SET))
+    goto out;
+  image = malloc(size);
+  if (!image || fread(image, 1, size, source) != (size_t) size)
+    goto out;
+
+  /* A directory record's name starts 33 bytes in, after its length */
+  for (i = 33; i + (long) name_len <= size; i++) {
+    if (image[i - 1] != name_len || memcmp(image + i, name, name_len))
+      continue;
+    if (records++ == 0)
+      image[i - 1] = 1;
+    else
+      image[i + 1] = 0;
+  }
+  if (records < 2) {
+    fprintf(stderr, "No multi-extent file in %s\n", source_name);
+    goto out;
+  }
+
+  temp = open_temp(psz_tmp, "libcdio-multiextent-XXXXXX");
+  if (!temp)
+    goto out;
+  created = 1;
+  if (fwrite(image, 1, size, temp) != (size_t) size)
+    goto out;
+  if (fclose(temp) != 0) {
+    temp = NULL;
+    goto out;
+  }
+  temp = NULL;
+
+  /* Without Rock Ridge, so the ISO 9660 names are used */
+  p_iso = iso9660_open_ext(psz_tmp, ISO_EXTENSION_NONE);
+  if (!p_iso)
+    goto out;
+  entries = iso9660_ifs_readdir(p_iso, "/");
+  if (!entries)
+    goto out;
+  _CDIO_LIST_FOREACH(entry, entries) {
+    iso9660_stat_t *p_stat = _cdio_list_node_data(entry);
+
+    if (0 == strcmp(p_stat->filename, "M")
+        && p_stat->total_size == 6 * 8192 + 5153)
+      result = 0;
+  }
+  if (result)
+    fprintf(stderr, "Multi-extent file not found in %s\n", source_name);
+
+out:
+  if (entries)
+    iso9660_filelist_free(entries);
+  if (p_iso)
+    iso9660_close(p_iso);
+  if (temp)
+    fclose(temp);
+  if (source)
+    fclose(source);
+  free(image);
+  if (created)
+    remove(psz_tmp);
+  return result;
+}
+
 int
 main(int argc, const char *argv[])
 {
@@ -742,6 +831,11 @@ main(int argc, const char *argv[])
   if (check_fuzzy_frame_without_nul() != 0) {
     fprintf(stderr, "Fuzzy open found a PVD in a frame without one\n");
     return 12;
+  }
+
+  if (check_multiextent_name_length() != 0) {
+    fprintf(stderr, "Mishandled multi-extent names of different lengths\n");
+    return 13;
   }
 
   return 0;
