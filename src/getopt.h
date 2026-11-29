@@ -45,8 +45,10 @@
 
 /* POSIX declares getopt() and the four variables below in <unistd.h>:
    where there is one, take them from it rather than declaring them a
-   second time.  (OS/2 kLIBC renames them, below, so they are ours.) */
-#if defined HAVE_UNISTD_H && !defined __KLIBC__
+   second time.  (OS/2 kLIBC renames them, below, so they are ours.
+   MinGW's <unistd.h> has them from #include <getopt.h>, which finds
+   this file, already included, so they are ours there too.) */
+#if defined HAVE_UNISTD_H && !defined __KLIBC__ && !defined _WIN32
 # include <unistd.h>
 # define LIBCDIO_GETOPT_FROM_UNISTD 1
 #endif
