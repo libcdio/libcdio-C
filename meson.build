@@ -94,6 +94,7 @@ if cc.get_id() == 'gcc' or cc.get_id() == 'clang'
     '-Wnested-externs',
     '-Wno-sign-compare',
     '-Wpointer-arith',
+    '-Wredundant-decls',
     '-Wshadow',
     '-Wstrict-prototypes',
     '-Wundef',
@@ -391,6 +392,10 @@ endif
 if cc.links(timezone_test, name: 'extern long timezone variable')
   conf.set('HAVE_TIMEZONE_VAR', 1)
 endif
+# AC_CHECK_DECLS([timezone]): whether <time.h> declares it, so that
+# udf_time.c does not declare it again.
+conf.set10('HAVE_DECL_TIMEZONE',
+           cc.has_header_symbol('time.h', 'timezone'))
 
 # ---------------------------------------------------------------------
 # Features
