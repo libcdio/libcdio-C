@@ -89,7 +89,6 @@ driver_return_code_t read_data_sectors_mmc ( void *p_user_data,
 					     void *p_buf,  lsn_t i_lsn,
 					     uint16_t i_blocksize,
 					     uint32_t i_blocks );
-char *get_mcn_mmc (const void *p_user_data);
 
 /* Set read blocksize (via MMC) */
 driver_return_code_t set_blocksize_mmc (void *p_user_data,
