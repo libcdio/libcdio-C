@@ -17,13 +17,6 @@
   along with this program.  If not, see <http://www.gnu.org/licenses/>.
 */
 
-/** String inside frame which identifies an ISO 9660 filesystem. This
-    string is the "id" field of an iso9660_pvd_t or an iso9660_svd_t.
-    Note should come *before* #include <cdio/iso9660.h> which does
-    a #define of this name.
-*/
-const char ISO_STANDARD_ID[] = {'C', 'D', '0', '0', '1'};
-
 /* Private headers */
 #include "iso9660_private.h"
 #include "cdio_assert.h"
@@ -1281,3 +1274,11 @@ iso9660_get_volumeset_id(const iso9660_pvd_t *pvd)
  *  indent-tabs-mode: nil
  * End:
  */
+
+/* Defined here, at the end, for debuggers, which cannot show the
+   #define the header makes of the same name: the code above uses the
+   #define, and the header has declared what follows. */
+#undef ISO_STANDARD_ID
+/** String inside frame which identifies an ISO 9660 filesystem. This
+    string is the "id" field of an iso9660_pvd_t or an iso9660_svd_t. */
+const char ISO_STANDARD_ID[] = {'C', 'D', '0', '0', '1'};

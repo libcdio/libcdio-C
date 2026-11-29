@@ -30,12 +30,6 @@
 #include <sys/stat.h>
 #endif
 
-/** String inside frame which identifies XA attributes.  Note should
-    come *before* public headers which does a #define of
-    this name.
-*/
-const char ISO_XA_MARKER_STRING[] = {'C', 'D', '-', 'X', 'A', '0', '0', '1'};
-
 /* Public headers */
 #include <cdio/iso9660.h>
 #include <cdio/util.h>
@@ -186,3 +180,10 @@ iso9660_get_posix_filemode_from_xa(uint16_t i_perms)
 
   return mode;
 }
+
+/* Defined here, at the end, for debuggers, which cannot show the
+   #define the header makes of the same name: the code above uses the
+   #define, and the header has declared what follows. */
+#undef ISO_XA_MARKER_STRING
+/** String inside frame which identifies XA attributes. */
+const char ISO_XA_MARKER_STRING[] = {'C', 'D', '-', 'X', 'A', '0', '0', '1'};
