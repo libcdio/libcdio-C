@@ -88,7 +88,9 @@ static const unsigned short int __mon_yday[2][13] =
     { 0, 31, 60, 91, 121, 152, 182, 213, 244, 274, 305, 335, DAYS_PER_YEAR+1 }
   };
 
-#if defined(HAVE_TIMEZONE_VAR) && !defined(_WIN32)
+/* <time.h> declares timezone on most systems that have it. */
+#if defined(HAVE_TIMEZONE_VAR) && !defined(_WIN32) && \
+    !(defined(HAVE_DECL_TIMEZONE) && HAVE_DECL_TIMEZONE)
 extern long timezone;
 #endif
 

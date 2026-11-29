@@ -553,6 +553,7 @@ int main(int argc, char **argv) {
    AC_DEFINE([HAVE_TIMEZONE_VAR], 1,
 	[Define if you have an extern long timenzone variable.])],
    [AC_MSG_RESULT(no)])
+AC_CHECK_DECLS([timezone], [], [], [[#include <time.h>]])
 dnl
 
 AC_SUBST(DARWIN_PKG_LIB_HACK)
