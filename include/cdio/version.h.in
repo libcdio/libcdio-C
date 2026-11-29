@@ -4,6 +4,9 @@
  *  number (@LIBCDIO_VERSION_NUM@) and OS build name.
  */
 
+#ifndef CDIO_VERSION_H_
+#define CDIO_VERSION_H_
+
 /** CDIO_VERSION is a C-Preprocessor macro of a string that shows what
     version is used.  cdio_version_string has the same value, but it is a
     constant variable that can be accessed at run time. */
@@ -17,3 +20,5 @@ extern const char *cdio_version_string; /**< = CDIO_VERSION */
 #define LIBCDIO_VERSION_NUM @LIBCDIO_VERSION_NUM@
 
 extern const unsigned int libcdio_version_num; /**< = LIBCDIO_VERSION_NUM */
+
+#endif /* CDIO_VERSION_H_ */
