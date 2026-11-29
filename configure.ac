@@ -138,6 +138,7 @@ else
 	-Wnested-externs
 	-Wno-sign-compare
 	-Wpointer-arith
+	-Wredundant-decls
 	-Wshadow
 	-Wstrict-prototypes
 	-Wundef
