@@ -19,6 +19,12 @@ project('libcdio', 'c',
   license: 'GPL-3.0-or-later',
   meson_version: '>= 1.3.0',
   default_options: [
+    # The sources use POSIX and GNU functions such as strdup, which strict
+    # ISO C modes hide.  Autotools builds in the compiler's default mode,
+    # which has them; ask for GNU C here, so that a project building
+    # libcdio as a subproject with c_std=c11 does not pass that down.  MSVC
+    # has no GNU mode and is left at its default, as before.
+    'c_std=gnu11,none',
     'warning_level=1',
     'buildtype=debugoptimized',
     # libtool builds shared and static libraries by default.
