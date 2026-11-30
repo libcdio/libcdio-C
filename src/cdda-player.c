@@ -69,7 +69,6 @@
 #endif
 
 #include <term.h>
-extern TERMINAL *cur_term;
 
 #include <cdio/cdio.h>
 #include <cdio/mmc.h>

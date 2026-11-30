@@ -43,6 +43,16 @@
 # endif
 #endif
 
+/* POSIX declares getopt() and the four variables below in <unistd.h>:
+   where there is one, take them from it rather than declaring them a
+   second time.  (OS/2 kLIBC renames them, below, so they are ours.
+   MinGW's <unistd.h> has them from #include <getopt.h>, which finds
+   this file, already included, so they are ours there too.) */
+#if defined HAVE_UNISTD_H && !defined __KLIBC__ && !defined _WIN32
+# include <unistd.h>
+# define LIBCDIO_GETOPT_FROM_UNISTD 1
+#endif
+
 #ifdef	__cplusplus
 extern "C" {
 #endif
@@ -67,6 +77,7 @@ extern "C" {
    Also, when `ordering' is RETURN_IN_ORDER,
    each non-option ARGV-element is returned here.  */
 
+#ifndef LIBCDIO_GETOPT_FROM_UNISTD
 extern char *optarg;
 
 /* Index in ARGV of the next element to be scanned.
@@ -91,6 +102,7 @@ extern int opterr;
 /* Set to an option character which was unrecognized.  */
 
 extern int optopt;
+#endif /* LIBCDIO_GETOPT_FROM_UNISTD */
 
 #ifndef __need_getopt
 /* Describe the long-named options requested by the application.
@@ -156,7 +168,9 @@ struct option
    arguments to the option '\0'.  This behavior is specific to the GNU
    `getopt'.  */
 
-#ifdef __GNU_LIBRARY__
+#ifdef LIBCDIO_GETOPT_FROM_UNISTD
+/* getopt() comes from <unistd.h>, above. */
+#elif defined __GNU_LIBRARY__
 /* Many other libraries have conflicting prototypes for getopt, with
    differences in the consts, in stdlib.h.  To avoid compilation
    errors, only prototype getopt for the GNU C library.  */
