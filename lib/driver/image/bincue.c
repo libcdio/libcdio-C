@@ -96,7 +96,10 @@ static lsn_t get_disc_last_lsn_bincue(void *p_user_data);
 typedef struct {
   lsn_t             lsn;         /**< The first sector. */
   lsn_t             count;       /**< Sectors in the run. */
-  CdioDataSource_t *data_source; /**< The file; the image's files[] own it. */
+  /** The file, which the image's files[] own; NULL for silence that
+      no file holds (a PREGAP or POSTGAP), which reads as zeros. */
+  CdioDataSource_t *data_source;
+  lsn_t             rel;         /**< Its first sector's in the file. */
   off_t             offset;      /**< Byte offset of the first sector. */
   uint16_t          blocksize;   /**< Bytes a sector in the file. */
   /** Where those bytes are in a whole 2352-byte frame: 0 when the file
@@ -107,9 +110,9 @@ typedef struct {
                                       (a MOTOROLA FILE). */
 } image_extent_t;
 
-/* Room for a run of sectors for each FILE and each track: more than any
-   real CUE sheet has. */
-#define BINCUE_MAX_EXTENTS (2 * (CDIO_CD_MAX_TRACKS + 1))
+/* Room for a run of sectors for each FILE and each track, and for a
+   PREGAP and a POSTGAP each: more than any real CUE sheet has. */
+#define BINCUE_MAX_EXTENTS (4 * (CDIO_CD_MAX_TRACKS + 1))
 
 /* The BIN/CUE driver's own data: what every image driver has first (see
    image_common.h), then what is this driver's alone. */
@@ -181,6 +184,7 @@ read_frame(_img_private_t *p_env, lsn_t lsn, uint8_t *frame)
 
   if (!e) return DRIVER_OP_ERROR;
   memset(frame, 0, CDIO_CD_FRAMESIZE_RAW);
+  if (!e->data_source) return DRIVER_OP_SUCCESS;  /* silence */
   if (0 != cdio_stream_seek(e->data_source,
                             e->offset + (off_t) (lsn - e->lsn) * e->blocksize,
                             SEEK_SET)
@@ -535,37 +539,63 @@ new_extent(_img_private_t *cd)
 
 /* An INDEX at @i_rel sectors into the current FILE, of track @i_track:
    the start of a run of the track's sectors, unless the track already
-   has one in this FILE. A FILE's first run covers it from its start. */
+   has one in this FILE. A FILE's first run covers it from its start.
+   Silence still to come (a PREGAP, or the POSTGAP before) goes before
+   it, and what comes after in the FILE moves by as much: *pi_shift. */
 static bool
 add_extent(_img_private_t *cd, int i_track, lsn_t i_base, lsn_t i_rel,
            off_t i_header, bool b_swap, int *pi_file_extent,
-           int *pi_extent_track, const char *psz_cue_name,
+           int *pi_extent_track, lsn_t *pi_shift, lsn_t *pi_silence,
+           int *pi_silence_track, const char *psz_cue_name,
            cdio_log_level_t log_level)
 {
   _bincue_private_t *p_bincue = bincue_private(cd);
   const track_info_t *p_track = &cd->tocent[i_track];
   image_extent_t *e;
-  lsn_t lsn = i_base;
+  lsn_t at = i_base + *pi_shift + i_rel;
+  lsn_t rel = 0;
   off_t offset = i_header;
 
-  if (*pi_file_extent >= 0 && *pi_extent_track == i_track)
+  if (0 == *pi_silence && *pi_file_extent >= 0
+      && *pi_extent_track == i_track)
     return true;
   if (*pi_file_extent >= 0) {
+    /* The run before, of this FILE, ends here. */
     image_extent_t *prev = &p_bincue->extents[p_bincue->i_extents - 1];
-    lsn = i_base + i_rel;
-    if (lsn < prev->lsn) {
+    if (at < prev->lsn) {
       cdio_log(log_level, "%s: an INDEX before the one before it in its "
                "FILE", psz_cue_name);
       return false;
     }
-    prev->count = lsn - prev->lsn;
-    offset = prev->offset + (off_t) prev->count * prev->blocksize;
+    prev->count = at - prev->lsn;
+    offset = prev->offset + (off_t) (i_rel - prev->rel) * prev->blocksize;
+    rel = i_rel;
+  } else {
+    at = i_base + *pi_shift;
+  }
+  if (*pi_silence > 0) {
+    /* No file holds it: zeros. A track with a PREGAP and no INDEX 00 has
+       its pregap there. */
+    if (NULL == (e = new_extent(cd))) {
+      cdio_log(log_level, "%s: too many FILEs, tracks and gaps", psz_cue_name);
+      return false;
+    }
+    e->lsn       = at;
+    e->count     = *pi_silence;
+    e->blocksize = CDIO_CD_FRAMESIZE_RAW;
+    if (*pi_silence_track >= 0 && 0 == cd->tocent[*pi_silence_track].pregap)
+      cd->tocent[*pi_silence_track].pregap = cdio_lsn_to_lba(at);
+    *pi_shift += *pi_silence;
+    at += *pi_silence;
+    *pi_silence = 0;
+    *pi_silence_track = -1;
   }
   if (NULL == (e = new_extent(cd))) {
-    cdio_log(log_level, "%s: too many FILEs and tracks", psz_cue_name);
+    cdio_log(log_level, "%s: too many FILEs, tracks and gaps", psz_cue_name);
     return false;
   }
-  e->lsn          = lsn;
+  e->lsn          = at;
+  e->rel          = rel;
   e->data_source  = p_bincue->files[p_bincue->i_files - 1];
   e->offset       = offset;
   e->blocksize    = p_track->blocksize;
@@ -574,6 +604,28 @@ add_extent(_img_private_t *cd, int i_track, lsn_t i_base, lsn_t i_rel,
   if (*pi_file_extent < 0)
     *pi_file_extent = p_bincue->i_extents - 1;
   *pi_extent_track = i_track;
+  return true;
+}
+
+/* Silence at the end of the disc: a last track's POSTGAP. */
+static bool
+add_silence_at_end(_img_private_t *cd, lsn_t i_silence,
+                   const char *psz_cue_name, cdio_log_level_t log_level)
+{
+  _bincue_private_t *p_bincue = bincue_private(cd);
+  image_extent_t *e;
+  /* Before the map grows, which may move it. */
+  lsn_t end = p_bincue->extents[p_bincue->i_extents - 1].lsn
+    + p_bincue->extents[p_bincue->i_extents - 1].count;
+
+  if (0 == i_silence) return true;
+  if (NULL == (e = new_extent(cd))) {
+    cdio_log(log_level, "%s: too many FILEs, tracks and gaps", psz_cue_name);
+    return false;
+  }
+  e->lsn       = end;
+  e->count     = i_silence;
+  e->blocksize = CDIO_CD_FRAMESIZE_RAW;
   return true;
 }
 
@@ -621,6 +673,9 @@ parse_cuefile (_img_private_t *cd, const char *psz_cue_name)
   bool b_file_swap = false;     /* MOTOROLA: big-endian samples */
   int i_file_extent = -1;       /* its first run in extents[], if any */
   int i_extent_track = -1;      /* the track of the last run */
+  lsn_t i_file_shift = 0;       /* silence put in it so far, in sectors */
+  lsn_t i_silence = 0;          /* silence still to put: PREGAP, POSTGAP */
+  int i_silence_track = -1;     /* the track whose PREGAP that is */
 
   if (NULL == psz_cue_name)
     return false;
@@ -836,6 +891,7 @@ parse_cuefile (_img_private_t *cd, const char *psz_cue_name)
           i_file_header = i_header;
           b_file_swap = b_swap;
           i_file_extent = -1;
+          i_file_shift = 0;
         }
 
         /* TRACK N <mode> */
@@ -1166,19 +1222,26 @@ parse_cuefile (_img_private_t *cd, const char *psz_cue_name)
         }
 
         /* PREGAP MM:SS:FF */
-      } else if (0 == strcmp("PREGAP", psz_keyword)) {
+      } else if (0 == strcmp("PREGAP", psz_keyword)
+                 || 0 == strcmp("POSTGAP", psz_keyword)) {
+        /* Silence no FILE holds, which the disc has: a PREGAP before
+           the track's first INDEX, a POSTGAP after its last. */
         if (0 <= i) {
           if (NULL != (psz_field = strtok_r(NULL, " \t\n\r", &saveptr))) {
-            lba_t lba = cdio_lsn_to_lba(cdio_mmssff_to_lba (psz_field));
-            if (CDIO_INVALID_LBA == lba) {
-              cdio_log(log_level, "%s line %d: after word PREGAP:",
-                       psz_cue_name, i_line);
+            lba_t sectors = cdio_mmssff_to_lba (psz_field);
+            if (CDIO_INVALID_LBA == sectors) {
+              cdio_log(log_level, "%s line %d: after word %s:",
+                       psz_cue_name, i_line, psz_keyword);
               cdio_log(log_level, "Invalid MSF string %s",
                        psz_field);
               goto err_exit;
             }
             if (cd) {
-              cd->tocent[i].silence = lba;
+              i_silence += sectors;
+              if ('R' == psz_keyword[1]) {
+                cd->tocent[i].silence = sectors;
+                i_silence_track = i;
+              }
             }
           } else {
             goto format_error;
@@ -1222,9 +1285,10 @@ parse_cuefile (_img_private_t *cd, const char *psz_cue_name)
               if (!add_extent(cd, cd->gen.i_tracks - 1, i_file_base,
                               (lsn_t) lba, i_file_header, b_file_swap,
                               &i_file_extent, &i_extent_track,
+                              &i_file_shift, &i_silence, &i_silence_track,
                               psz_cue_name, log_level))
                 goto err_exit;
-              lba += i_file_base;
+              lba += i_file_base + i_file_shift;
 
               switch (start_index) {
 
@@ -1319,7 +1383,8 @@ parse_cuefile (_img_private_t *cd, const char *psz_cue_name)
 
   if (NULL != cd) {
     if (!psz_file || !end_file(cd, i_file_extent, &i_file_base, psz_cue_name,
-                               log_level))
+                               log_level)
+        || !add_silence_at_end(cd, i_silence, psz_cue_name, log_level))
       goto err_exit;
     cd->gen.toc_init = true;
   }
@@ -1370,7 +1435,9 @@ _read_audio_sectors_bincue (void *p_user_data, void *data, lsn_t lsn,
     n = (unsigned int) (e->lsn + e->count - lsn);
     if (n > nblocks) n = nblocks;
     size = (size_t) n * CDIO_CD_FRAMESIZE_RAW;
-    if (0 != cdio_stream_seek(e->data_source,
+    if (!e->data_source)  /* silence */
+      memset(p, 0, size);
+    else if (0 != cdio_stream_seek(e->data_source,
                               e->offset + (off_t) (lsn - e->lsn)
                               * CDIO_CD_FRAMESIZE_RAW, SEEK_SET)
         || cdio_stream_read(e->data_source, p, size, 1) != (ssize_t) size)
