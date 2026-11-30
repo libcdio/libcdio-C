@@ -71,8 +71,32 @@ typedef struct {
 } _mapping_t;
 
 
-#define NEED_NERO_STRUCT
 #include "image_common.h"
+
+/* The NRG driver's own data: what every image driver has first (see
+   image_common.h), then what is this driver's alone. */
+typedef struct {
+  _img_private_t img;
+  internal_position_t pos;    /* where _lseek_nrg() left _read_nrg() */
+  bool          is_dao;          /* True if some of disk at once. False
+                                    if some sort of track at once. */
+  uint32_t      mtyp;            /* Value of MTYP (media type?) tag */
+  uint8_t       dtyp;            /* Value of DAOX media type tag */
+
+  /* This is a hack because I don't really understnad NERO better. */
+  bool            is_cues;
+
+  CdioList_t    *mapping;        /* List of track information */
+  uint32_t      size;
+} _nrg_private_t;
+
+/* The NRG driver's own part of @p_env, which is the start of it. */
+static inline _nrg_private_t *
+nrg_private(_img_private_t *p_env)
+{
+  return (_nrg_private_t *) p_env;
+}
+
 
 static bool  parse_nrg (_img_private_t *env, const char *psz_cue_name,
 			const cdio_log_level_t log_level);
@@ -86,6 +110,7 @@ _register_mapping (_img_private_t *env, lsn_t start_lsn, uint32_t sec_count,
 		   uint64_t img_offset, uint32_t blocksize,
 		   track_format_t track_format, bool track_green)
 {
+  _nrg_private_t *p_nrg = nrg_private(env);
   const int track_num=env->gen.i_tracks;
   track_info_t  *this_track;
   _mapping_t *_map;
@@ -105,10 +130,10 @@ _register_mapping (_img_private_t *env, lsn_t start_lsn, uint32_t sec_count,
   _map->img_offset = img_offset;
   _map->blocksize  = blocksize;
 
-  if (!env->mapping) env->mapping = _cdio_list_new ();
-  _cdio_list_append (env->mapping, _map);
+  if (!p_nrg->mapping) p_nrg->mapping = _cdio_list_new ();
+  _cdio_list_append (p_nrg->mapping, _map);
 
-  env->size = MAX (env->size, (start_lsn + sec_count));
+  p_nrg->size = MAX (p_nrg->size, (start_lsn + sec_count));
 
   /* Update *this_track and track_num. These structures are
      in a sense redundant with the obj->mapping list. Perhaps one
@@ -119,7 +144,7 @@ _register_mapping (_img_private_t *env, lsn_t start_lsn, uint32_t sec_count,
   this_track->start_lba = cdio_msf_to_lba(&this_track->start_msf);
   this_track->track_num = track_num+1;
   this_track->blocksize = blocksize;
-  if (env->is_cues)
+  if (p_nrg->is_cues)
     this_track->datastart = img_offset;
   else
     this_track->datastart = 0;
@@ -195,6 +220,7 @@ static bool
 parse_nrg (_img_private_t *p_env, const char *psz_nrg_name,
 	   const cdio_log_level_t log_level)
 {
+  _nrg_private_t *p_nrg = nrg_private(p_env);
   off_t footer_start;
   off_t size;
   size_t footer_len;
@@ -284,7 +310,7 @@ parse_nrg (_img_private_t *p_env, const char *psz_nrg_name,
 	  unsigned entries;
 	  _cuex_array_t *_entries = (void *) chunk->data;
 
-	  if (p_env->mapping != NULL
+	  if (p_nrg->mapping != NULL
 	      || cue_chunk_len % sizeof (_cuex_array_t) != 0) {
 	    cdio_log (log_level, "invalid NRG CUE chunk length");
 	    free(footer_buf);
@@ -310,7 +336,7 @@ parse_nrg (_img_private_t *p_env, const char *psz_nrg_name,
 	      return false;
 	    }
 
-	    p_env->is_cues           = true; /* HACK alert. */
+	    p_nrg->is_cues           = true; /* HACK alert. */
 	    p_env->gen.i_tracks      = 0;
 	    p_env->gen.i_first_track = 1;
 	    for (idx = 1; idx < entries-1; idx += 2, i++) {
@@ -518,16 +544,16 @@ parse_nrg (_img_private_t *p_env, const char *psz_nrg_name,
 
 	  if (DAOX_ID == opcode) {
 	    _xentries = (void *) chunk->data;
-	    p_env->dtyp = _xentries->track_info[0].common.unknown[2];
+	    p_nrg->dtyp = _xentries->track_info[0].common.unknown[2];
 	  } else {
 	    _ientries = (void *) chunk->data;
-	    p_env->dtyp = _ientries->track_info[0].common.unknown[2];
+	    p_nrg->dtyp = _ientries->track_info[0].common.unknown[2];
 	  }
 
-	  p_env->is_dao = true;
+	  p_nrg->is_dao = true;
 	  cdio_debug ("DAO%c tag detected, track format %d, mode %x\n",
-		      opcode==DAOX_ID ? 'X': 'I', p_env->dtyp, disc_mode);
-	  switch (p_env->dtyp) {
+		      opcode==DAOX_ID ? 'X': 'I', p_nrg->dtyp, disc_mode);
+	  switch (p_nrg->dtyp) {
 	  case 0:
 	    /* Mode 1 */
 	    track_format     = TRACK_FORMAT_DATA;
@@ -559,7 +585,7 @@ parse_nrg (_img_private_t *p_env, const char *psz_nrg_name,
 	    break;
 	  default:
 	    cdio_log (log_level, "Unknown track format %x\n",
-		      p_env->dtyp);
+		      p_nrg->dtyp);
 	    track_format = TRACK_FORMAT_AUDIO;
 	  }
 	  if (0 == disc_mode) {
@@ -664,7 +690,7 @@ parse_nrg (_img_private_t *p_env, const char *psz_nrg_name,
 	unsigned entries = UINT32_FROM_BE (chunk->len);
 	_etnf_array_t *_entries = (void *) chunk->data;
 
-	if (p_env->mapping != NULL
+	if (p_nrg->mapping != NULL
 	    || entries % sizeof (_etnf_array_t) != 0) {
 	  cdio_log (log_level, "invalid NRG ETNF chunk length");
 	  free(footer_buf);
@@ -773,7 +799,7 @@ parse_nrg (_img_private_t *p_env, const char *psz_nrg_name,
 	unsigned entries = uint32_from_be (chunk->len);
 	_etn2_array_t *_entries = (void *) chunk->data;
 
-	if (p_env->mapping != NULL
+	if (p_nrg->mapping != NULL
 	    || entries % sizeof (_etn2_array_t) != 0) {
 	  cdio_log (log_level, "invalid NRG ETN2 chunk length");
 	  free(footer_buf);
@@ -918,7 +944,7 @@ parse_nrg (_img_private_t *p_env, const char *psz_nrg_name,
 	  cdio_log (log_level,
 		    "Unknown MTYP value: %u", (unsigned int) mtyp);
 	}
-	p_env->mtyp = mtyp;
+	p_nrg->mtyp = mtyp;
       }
 	break;
 
@@ -967,10 +993,10 @@ parse_nrg (_img_private_t *p_env, const char *psz_nrg_name,
   /* Don't use get_disc_last_lsn_nrg since that will lead to recursion since
      we haven't fully initialized things yet.
   */
-  cdio_lsn_to_msf (p_env->size, &p_env->tocent[p_env->gen.i_tracks].start_msf);
-  p_env->tocent[p_env->gen.i_tracks].start_lba = cdio_lsn_to_lba(p_env->size);
+  cdio_lsn_to_msf (p_nrg->size, &p_env->tocent[p_env->gen.i_tracks].start_msf);
+  p_env->tocent[p_env->gen.i_tracks].start_lba = cdio_lsn_to_lba(p_nrg->size);
   p_env->tocent[p_env->gen.i_tracks-1].sec_count =
-    cdio_lsn_to_lba(p_env->size - p_env->tocent[p_env->gen.i_tracks-1].start_lba);
+    cdio_lsn_to_lba(p_nrg->size - p_env->tocent[p_env->gen.i_tracks-1].start_lba);
 
   p_env->gen.b_cdtext_error = false;
   p_env->gen.toc_init       = true;
@@ -1019,30 +1045,31 @@ static off_t
 _lseek_nrg (void *p_user_data, off_t offset, int whence)
 {
   _img_private_t *p_env = p_user_data;
+  _nrg_private_t *p_nrg = nrg_private(p_env);
 
   /* real_offset is the real byte offset inside the disk image
      The number below was determined empirically.
   */
-  off_t real_offset= p_env->is_dao ? 0x4b000 : 0;
+  off_t real_offset= p_nrg->is_dao ? 0x4b000 : 0;
 
   unsigned int i;
 
-  p_env->pos.lba = 0;
+  p_nrg->pos.lba = 0;
   for (i=0; i<p_env->gen.i_tracks; i++) {
     track_info_t  *this_track=&(p_env->tocent[i]);
-    p_env->pos.index = i;
+    p_nrg->pos.index = i;
     if ( (this_track->sec_count*this_track->datasize) >= offset) {
       int blocks            = (int) (offset / this_track->datasize);
       int rem               = (int) (offset % this_track->datasize);
       off_t block_offset    = blocks * this_track->blocksize;
       real_offset          += block_offset + rem;
-      p_env->pos.buff_offset = rem;
-      p_env->pos.lba        += blocks;
+      p_nrg->pos.buff_offset = rem;
+      p_nrg->pos.lba        += blocks;
       break;
     }
     real_offset   += this_track->sec_count*this_track->blocksize;
     offset        -= this_track->sec_count*this_track->datasize;
-    p_env->pos.lba += this_track->sec_count;
+    p_nrg->pos.lba += this_track->sec_count;
   }
 
   if (i==p_env->gen.i_tracks) {
@@ -1078,7 +1105,7 @@ get_disc_last_lsn_nrg (void *p_user_data)
 {
   _img_private_t *p_env = p_user_data;
 
-  return p_env->size;
+  return nrg_private(p_env)->size;
 }
 
 /**
@@ -1090,16 +1117,17 @@ _read_audio_sectors_nrg (void *p_user_data, void *data, lsn_t lsn,
 			  unsigned int nblocks)
 {
   _img_private_t *p_env = p_user_data;
+  _nrg_private_t *p_nrg = nrg_private(p_env);
   CdioListNode_t *node;
 
-  if (lsn >= p_env->size)
+  if (lsn >= p_nrg->size)
     {
       cdio_warn ("trying to read beyond image size (%lu >= %lu)",
-		 (long unsigned int) lsn, (long unsigned int) p_env->size);
+		 (long unsigned int) lsn, (long unsigned int) p_nrg->size);
       return -1;
     }
 
-  if (p_env->is_dao) {
+  if (p_nrg->is_dao) {
     int ret;
 
     ret = cdio_stream_seek (p_env->gen.data_source,
@@ -1113,7 +1141,7 @@ _read_audio_sectors_nrg (void *p_user_data, void *data, lsn_t lsn,
     return ret == 0;
   }
 
-  _CDIO_LIST_FOREACH (node, p_env->mapping) {
+  _CDIO_LIST_FOREACH (node, p_nrg->mapping) {
     _mapping_t *_map = _cdio_list_node_data (node);
 
     if (CDIO_IN (lsn, _map->start_lsn, (_map->start_lsn + _map->sec_count - 1))) {
@@ -1143,18 +1171,19 @@ _read_mode1_sector_nrg (void *p_user_data, void *data, lsn_t lsn,
 			 bool b_form2)
 {
   _img_private_t *p_env = p_user_data;
+  _nrg_private_t *p_nrg = nrg_private(p_env);
   char buf[CDIO_CD_FRAMESIZE_RAW] = { 0, };
 
   CdioListNode_t *node;
 
-  if (lsn >= p_env->size)
+  if (lsn >= p_nrg->size)
     {
       cdio_warn ("trying to read beyond image size (%lu >= %lu)",
-		 (long unsigned int) lsn, (long unsigned int) p_env->size);
+		 (long unsigned int) lsn, (long unsigned int) p_nrg->size);
       return -1;
     }
 
-  _CDIO_LIST_FOREACH (node, p_env->mapping) {
+  _CDIO_LIST_FOREACH (node, p_nrg->mapping) {
     _mapping_t *_map = _cdio_list_node_data (node);
 
     if (CDIO_IN (lsn, _map->start_lsn, (_map->start_lsn + _map->sec_count - 1))) {
@@ -1214,18 +1243,19 @@ _read_mode2_sector_nrg (void *p_user_data, void *data, lsn_t lsn,
 			bool b_form2)
 {
   _img_private_t *p_env = p_user_data;
+  _nrg_private_t *p_nrg = nrg_private(p_env);
   char buf[CDIO_CD_FRAMESIZE_RAW] = { 0, };
 
   CdioListNode_t *node;
 
-  if (lsn >= p_env->size)
+  if (lsn >= p_nrg->size)
     {
       cdio_warn ("trying to read beyond image size (%lu >= %lu)",
-		 (long unsigned int) lsn, (long unsigned int) p_env->size);
+		 (long unsigned int) lsn, (long unsigned int) p_nrg->size);
       return -1;
     }
 
-  _CDIO_LIST_FOREACH (node, p_env->mapping) {
+  _CDIO_LIST_FOREACH (node, p_nrg->mapping) {
     _mapping_t *_map = _cdio_list_node_data (node);
 
     if (CDIO_IN (lsn, _map->start_lsn, (_map->start_lsn + _map->sec_count - 1))) {
@@ -1289,10 +1319,11 @@ static void
 _free_nrg (void *p_user_data)
 {
   _img_private_t *p_env = p_user_data;
+  _nrg_private_t *p_nrg = nrg_private(p_env);
 
   if (NULL == p_env) return;
-  if (NULL != p_env->mapping)
-    _cdio_list_free (p_env->mapping, true, free);
+  if (NULL != p_nrg->mapping)
+    _cdio_list_free (p_nrg->mapping, true, free);
 
   /* The remaining part of the image is like the other image drivers,
      so free that in the same way. */
@@ -1409,12 +1440,13 @@ static track_format_t
 get_track_format_nrg(void *p_user_data, track_t track_num)
 {
   _img_private_t *p_env = p_user_data;
+  _nrg_private_t *p_nrg = nrg_private(p_env);
 
   if (track_num > p_env->gen.i_tracks || track_num == 0)
     return TRACK_FORMAT_ERROR;
 
-  if ( p_env->dtyp != DTYP_INVALID) {
-    switch (p_env->dtyp) {
+  if ( p_nrg->dtyp != DTYP_INVALID) {
+    switch (p_nrg->dtyp) {
     case DTYP_MODE2_XA:
       return TRACK_FORMAT_XA;
     case DTYP_MODE1:
@@ -1423,7 +1455,7 @@ get_track_format_nrg(void *p_user_data, track_t track_num)
     }
   }
 
-  /*if ( MTYP_AUDIO_CD == p_env->mtyp) return TRACK_FORMAT_AUDIO; */
+  /*if ( MTYP_AUDIO_CD == p_nrg->mtyp) return TRACK_FORMAT_AUDIO; */
   return p_env->tocent[track_num-1].track_format;
 }
 
@@ -1443,7 +1475,7 @@ _get_track_green_nrg(void *p_user_data, track_t track_num)
   if (track_num > p_env->gen.i_tracks || track_num == 0)
     return false;
 
-  if ( MTYP_AUDIO_CD == p_env->mtyp) return false;
+  if ( MTYP_AUDIO_CD == nrg_private(p_env)->mtyp) return false;
   return p_env->tocent[track_num-1].track_green;
 }
 
@@ -1453,7 +1485,7 @@ _get_track_green_nrg(void *p_user_data, track_t track_num)
 bool
 cdio_is_nrg(const char *psz_nrg)
 {
-  _img_private_t *p_env  = calloc(1, sizeof (_img_private_t));
+  _img_private_t *p_env  = calloc(1, sizeof (_nrg_private_t));
   bool is_nrg = false;
 
   if (p_env == NULL || psz_nrg == NULL) {
@@ -1506,6 +1538,7 @@ cdio_open_nrg (const char *psz_source)
 {
   CdIo *ret;
   _img_private_t *_data;
+  _nrg_private_t *p_nrg;
 
   cdio_funcs_t _funcs;
 
@@ -1547,18 +1580,19 @@ cdio_open_nrg (const char *psz_source)
   _funcs.run_mmc_cmd           = NULL;
   _funcs.set_arg               = _set_arg_image;
 
-  _data                   = calloc(1, sizeof (_img_private_t));
+  _data                   = calloc(1, sizeof (_nrg_private_t));
+  p_nrg                   = nrg_private(_data);
   if (_data == NULL) {
     return NULL;
   }
   _data->gen.init         = false;
 
   _data->gen.i_tracks     = 0;
-  _data->mtyp             = 0;
-  _data->dtyp             = DTYP_INVALID;
+  p_nrg->mtyp             = 0;
+  p_nrg->dtyp             = DTYP_INVALID;
   _data->gen.i_first_track= 1;
-  _data->is_dao           = false;
-  _data->is_cues          = false; /* FIXME: remove is_cues. */
+  p_nrg->is_dao           = false;
+  p_nrg->is_cues          = false; /* FIXME: remove is_cues. */
 
   ret = cdio_new ((void *)_data, &_funcs);
 

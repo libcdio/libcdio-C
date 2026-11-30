@@ -17,11 +17,11 @@
 
 /** Common image routines.
 
-  Because _img_private_t may vary over image formats, the routines are
-  included into the image drivers after _img_private_t is defined.  In
-  order for the below routines to work, there is a large part of
-  _img_private_t that is common among image drivers. For example, see
-  image.h
+  _img_private_t is what every image driver has, and what the routines
+  below use. Each driver has a private struct of its own, defined in its
+  .c file, whose first member is an _img_private_t, followed by what is
+  the driver's alone. A pointer to the driver's struct is a pointer to
+  its _img_private_t, so these routines take the driver's data as it is.
 */
 
 #ifndef CDIO_DRIVER_IMAGE_COMMON_H_
@@ -31,7 +31,6 @@ typedef struct {
   /* Things common to all drivers like this.
      This must be first. */
   generic_img_private_t gen;
-  internal_position_t pos;
 
   char         *psz_cue_name;
   char         *psz_access_mode; /* Just the name of the driver.
@@ -43,23 +42,6 @@ typedef struct {
   track_info_t  tocent[CDIO_CD_MAX_TRACKS+1]; /* entry info for each track
                                                  add 1 for leadout. */
   discmode_t    disc_mode;
-  lsn_t         last_read_lsn;  /* Last audio sector read, whose sub-channel
-                                   cdio_audio_read_subchannel() returns */
-
-#ifdef NEED_NERO_STRUCT
-  /* Nero Specific stuff. Note: for the image_free to work, this *must*
-     be last. */
-  bool          is_dao;          /* True if some of disk at once. False
-                                    if some sort of track at once. */
-  uint32_t      mtyp;            /* Value of MTYP (media type?) tag */
-  uint8_t       dtyp;            /* Value of DAOX media type tag */
-
-  /* This is a hack because I don't really understnad NERO better. */
-  bool            is_cues;
-
-  CdioList_t    *mapping;        /* List of track information */
-  uint32_t      size;
-#endif
 } _img_private_t;
 
 /**
