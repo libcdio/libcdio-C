@@ -88,11 +88,37 @@
 static lsn_t get_disc_last_lsn_bincue(void *p_user_data);
 #include "image_common.h"
 
+/**
+  A run of sectors as a file holds them: a CUE sheet's FILE may hold
+  several tracks, and a disc may be in several FILEs, one a track as
+  often as not. Sectors are read through these.
+*/
+typedef struct {
+  lsn_t             lsn;         /**< The first sector. */
+  lsn_t             count;       /**< Sectors in the run. */
+  CdioDataSource_t *data_source; /**< The file; the image's files[] own it. */
+  off_t             offset;      /**< Byte offset of the first sector. */
+  uint16_t          blocksize;   /**< Bytes a sector in the file. */
+  /** Where those bytes are in a whole 2352-byte frame: 0 when the file
+      holds whole frames, else 16 or 24 (past the sync and header, and
+      sub-header) for files of user data. */
+  uint16_t          frame_offset;
+} image_extent_t;
+
+/* Room for a run of sectors for each FILE and each track: more than any
+   real CUE sheet has. */
+#define BINCUE_MAX_EXTENTS (2 * (CDIO_CD_MAX_TRACKS + 1))
+
 /* The BIN/CUE driver's own data: what every image driver has first (see
    image_common.h), then what is this driver's alone. */
 typedef struct {
   _img_private_t img;
   internal_position_t pos;    /* where _lseek_bincue() left _read_bincue() */
+  /* Where each sector is: the map of the FILEs, run by run. */
+  image_extent_t    extents[BINCUE_MAX_EXTENTS];
+  int               i_extents;
+  CdioDataSource_t *files[BINCUE_MAX_EXTENTS]; /* one a FILE, owned here */
+  int               i_files;
 } _bincue_private_t;
 
 /* The BIN/CUE driver's own part of @p_env, which is the start of it. */
@@ -102,11 +128,54 @@ bincue_private(_img_private_t *p_env)
   return (_bincue_private_t *) p_env;
 }
 
+static inline const _bincue_private_t *
+bincue_private_const(const _img_private_t *p_env)
+{
+  return (const _bincue_private_t *) p_env;
+}
 static bool parse_cuefile(_img_private_t *cd, const char *toc_name);
 
 /**
   Initialize image structures.
  */
+/* The run of sectors holding @lsn, or NULL: past the disc. */
+static const image_extent_t *
+find_extent(const _img_private_t *p_env, lsn_t lsn)
+{
+  const _bincue_private_t *p_bincue = bincue_private_const(p_env);
+  int lo = 0, hi = p_bincue->i_extents - 1;
+
+  while (lo <= hi) {
+    int mid = (lo + hi) / 2;
+    const image_extent_t *e = &p_bincue->extents[mid];
+    if (lsn < e->lsn)
+      hi = mid - 1;
+    else if (lsn >= e->lsn + e->count)
+      lo = mid + 1;
+    else
+      return e;
+  }
+  return NULL;
+}
+
+/* Sector @lsn as its FILE holds it, at its place in a whole 2352-byte
+   frame, @frame; what the FILE does not hold of it is zeros. */
+static driver_return_code_t
+read_frame(_img_private_t *p_env, lsn_t lsn, uint8_t *frame)
+{
+  const image_extent_t *e = find_extent(p_env, lsn);
+
+  if (!e) return DRIVER_OP_ERROR;
+  memset(frame, 0, CDIO_CD_FRAMESIZE_RAW);
+  if (0 != cdio_stream_seek(e->data_source,
+                            e->offset + (off_t) (lsn - e->lsn) * e->blocksize,
+                            SEEK_SET)
+      || cdio_stream_read(e->data_source, frame + e->frame_offset,
+                          e->blocksize, 1) != (ssize_t) e->blocksize)
+    return DRIVER_OP_ERROR;
+  return DRIVER_OP_SUCCESS;
+}
+
 static bool
 _init_bincue(_img_private_t *p_env)
 {
@@ -198,10 +267,11 @@ _lseek_bincue (void *p_user_data, off_t offset, int whence)
   if (i_track==p_env->gen.i_tracks) {
     cdio_warn ("Seeking outside range of disk image.");
     return DRIVER_OP_ERROR;
-  } else {
-    real_offset += p_env->tocent[i_track].datastart;
-    return cdio_stream_seek(p_env->gen.data_source, real_offset, whence);
   }
+  (void) real_offset;
+  (void) whence;
+  /* Reads find the sector through the FILEs' runs of sectors. */
+  return find_extent(p_env, p_bincue->pos.lba) ? 0 : DRIVER_OP_ERROR;
 }
 
 /**
@@ -216,41 +286,37 @@ _read_bincue (void *p_user_data, void *data, size_t size)
 {
   _img_private_t *p_env = p_user_data;
   _bincue_private_t *p_bincue = bincue_private(p_env);
-  char buf[CDIO_CD_FRAMESIZE_RAW] = { 0, };
+  uint8_t frame[CDIO_CD_FRAMESIZE_RAW];
   char *p = data;
   ssize_t final_size=0;
-  ssize_t this_size;
-  track_info_t  *this_track=&(p_env->tocent[p_bincue->pos.index]);
-  ssize_t skip_size = this_track->datastart + this_track->endsize;
 
   while (size > 0) {
-    long int rem = (long int) (this_track->datasize - p_bincue->pos.buff_offset);
-    /* Nothing left of this sector to read. */
-    if (rem <= 0)
-      break;
-    if (size <= (size_t) rem) {
-      this_size = cdio_stream_read(p_env->gen.data_source, buf, size, 1);
-      final_size += this_size;
-      memcpy (p, buf, this_size);
-      break;
-    }
+    track_info_t *this_track = &(p_env->tocent[p_bincue->pos.index]);
+    const image_extent_t *e = find_extent(p_env, p_bincue->pos.lba);
+    size_t at, rem, this_size;
 
-    /* Finish off reading this sector. */
-    cdio_warn ("Reading across block boundaries not finished");
-
-    size -= rem;
-    this_size = cdio_stream_read(p_env->gen.data_source, buf, rem, 1);
-    final_size += this_size;
-    memcpy (p, buf, this_size);
+    if (!e || DRIVER_OP_SUCCESS != read_frame(p_env, p_bincue->pos.lba, frame))
+      break;
+    /* The track's data in the frame, as its FILE holds it. */
+    at = (size_t) e->frame_offset + this_track->datastart
+      + p_bincue->pos.buff_offset;
+    if (this_track->datasize <= p_bincue->pos.buff_offset
+        || at >= CDIO_CD_FRAMESIZE_RAW)
+      break;
+    rem = this_track->datasize - p_bincue->pos.buff_offset;
+    if (rem > CDIO_CD_FRAMESIZE_RAW - at)
+      rem = CDIO_CD_FRAMESIZE_RAW - at;
+    this_size = size < rem ? size : rem;
+    memcpy(p, frame + at, this_size);
     p += this_size;
-    cdio_stream_read(p_env->gen.data_source, buf, rem, 1);
+    size -= this_size;
+    final_size += (ssize_t) this_size;
+    p_bincue->pos.buff_offset += (unsigned int) this_size;
+    if (this_size < rem)
+      break;
 
-    /* Skip over stuff at end of this sector and the beginning of the next.
-     */
-    cdio_stream_read(p_env->gen.data_source, buf, skip_size, 1);
-
-    /* Get ready to read another sector. */
-    p_bincue->pos.buff_offset=0;
+    /* On to the next sector. */
+    p_bincue->pos.buff_offset = 0;
     p_bincue->pos.lba++;
 
     /* Have gone into next track. pos.lba counts sectors from the
@@ -259,11 +325,8 @@ _read_bincue (void *p_user_data, void *data, size_t size)
        holds no data: stay in the last track. */
     if (p_bincue->pos.index + 1 < p_env->gen.i_tracks
         && cdio_lsn_to_lba(p_bincue->pos.lba)
-           >= p_env->tocent[p_bincue->pos.index+1].start_lba) {
+           >= p_env->tocent[p_bincue->pos.index+1].start_lba)
       p_bincue->pos.index++;
-      this_track=&(p_env->tocent[p_bincue->pos.index]);
-      skip_size = this_track->datastart + this_track->endsize;
-    }
   }
   return final_size;
 }
@@ -275,7 +338,14 @@ static lsn_t
 get_disc_last_lsn_bincue (void *p_user_data)
 {
   _img_private_t *p_env = p_user_data;
+  _bincue_private_t *p_bincue = bincue_private(p_env);
   off_t size;
+
+  /* The FILEs' runs of sectors end where the disc does. */
+  if (p_bincue->i_extents > 0) {
+    const image_extent_t *e = &p_bincue->extents[p_bincue->i_extents - 1];
+    return e->lsn + e->count;
+  }
 
   size = cdio_stream_stat (p_env->gen.data_source);
 
@@ -297,9 +367,131 @@ get_disc_last_lsn_bincue (void *p_user_data)
 
 #define MAXLINE 4096            /* maximum line length + 1 */
 
+/* Where a whole 2352-byte frame's bytes are in a file holding only
+   part of each: past the sync and header (16), and the XA sub-header
+   (24). */
+static uint16_t
+frame_offset(const track_info_t *p_track)
+{
+  switch (p_track->blocksize) {
+  case CDIO_CD_FRAMESIZE_RAW:
+    return 0;
+  case M2RAW_SECTOR_SIZE:  /* MODE2/2336 */
+    return CDIO_CD_SYNC_SIZE + CDIO_CD_HEADER_SIZE;
+  case CDIO_CD_FRAMESIZE:  /* MODE1/2048 or MODE2/2048 */
+    return MODE2_FORM1 == p_track->mode ? CDIO_CD_XA_SYNC_HEADER
+      : CDIO_CD_SYNC_SIZE + CDIO_CD_HEADER_SIZE;
+  default:                 /* MODE2/2324 */
+    return CDIO_CD_XA_SYNC_HEADER;
+  }
+}
+
+/* The FILE that has just ended: its last run of sectors is as long as
+   what is left of it; the next FILE's first sector comes after it. */
+static bool
+end_file(_img_private_t *cd, int i_file_extent, lsn_t *p_next,
+         const char *psz_cue_name, cdio_log_level_t log_level)
+{
+  _bincue_private_t *p_bincue = bincue_private(cd);
+  image_extent_t *e;
+  off_t size;
+
+  if (i_file_extent < 0) {
+    cdio_log(log_level, "%s: a FILE without an INDEX in it", psz_cue_name);
+    return false;
+  }
+  e = &p_bincue->extents[p_bincue->i_extents - 1];
+  size = cdio_stream_stat(e->data_source);
+  if (size < e->offset) {
+    cdio_log(log_level, "%s: a FILE shorter than its INDEXes say",
+             psz_cue_name);
+    return false;
+  }
+  if ((size - e->offset) % e->blocksize)
+    cdio_warn("%s: a FILE that is not a whole number of %u-byte sectors",
+              psz_cue_name, (unsigned) e->blocksize);
+  e->count = (lsn_t) ((size - e->offset) / e->blocksize);
+  *p_next = e->lsn + e->count;
+  return true;
+}
+
+/* Room for one more run in the map, zeroed, or NULL when it is full. */
+static image_extent_t *
+new_extent(_img_private_t *cd)
+{
+  _bincue_private_t *p_bincue = bincue_private(cd);
+  image_extent_t *e;
+
+  if (p_bincue->i_extents == BINCUE_MAX_EXTENTS) return NULL;
+  e = &p_bincue->extents[p_bincue->i_extents++];
+  memset(e, 0, sizeof(*e));
+  return e;
+}
+
+/* An INDEX at @i_rel sectors into the current FILE, of track @i_track:
+   the start of a run of the track's sectors, unless the track already
+   has one in this FILE. A FILE's first run covers it from its start. */
+static bool
+add_extent(_img_private_t *cd, int i_track, lsn_t i_base, lsn_t i_rel,
+           int *pi_file_extent, int *pi_extent_track,
+           const char *psz_cue_name, cdio_log_level_t log_level)
+{
+  _bincue_private_t *p_bincue = bincue_private(cd);
+  const track_info_t *p_track = &cd->tocent[i_track];
+  image_extent_t *e;
+  lsn_t lsn = i_base;
+  off_t offset = 0;
+
+  if (*pi_file_extent >= 0 && *pi_extent_track == i_track)
+    return true;
+  if (*pi_file_extent >= 0) {
+    image_extent_t *prev = &p_bincue->extents[p_bincue->i_extents - 1];
+    lsn = i_base + i_rel;
+    if (lsn < prev->lsn) {
+      cdio_log(log_level, "%s: an INDEX before the one before it in its "
+               "FILE", psz_cue_name);
+      return false;
+    }
+    prev->count = lsn - prev->lsn;
+    offset = prev->offset + (off_t) prev->count * prev->blocksize;
+  }
+  if (NULL == (e = new_extent(cd))) {
+    cdio_log(log_level, "%s: too many FILEs and tracks", psz_cue_name);
+    return false;
+  }
+  e->lsn          = lsn;
+  e->data_source  = p_bincue->files[p_bincue->i_files - 1];
+  e->offset       = offset;
+  e->blocksize    = p_track->blocksize;
+  e->frame_offset = frame_offset(p_track);
+  if (*pi_file_extent < 0)
+    *pi_file_extent = p_bincue->i_extents - 1;
+  *pi_extent_track = i_track;
+  return true;
+}
+
+/* Open @psz_file as the current FILE. */
+static bool
+open_file(_img_private_t *cd, const char *psz_file,
+          const char *psz_cue_name, cdio_log_level_t log_level)
+{
+  _bincue_private_t *p_bincue = bincue_private(cd);
+  if (p_bincue->i_files == BINCUE_MAX_EXTENTS) {
+    cdio_log(log_level, "%s: too many FILEs", psz_cue_name);
+    return false;
+  }
+  if (NULL == (p_bincue->files[p_bincue->i_files] = cdio_stdio_new(psz_file))) {
+    cdio_log(log_level, "%s: cannot open %s", psz_cue_name, psz_file);
+    return false;
+  }
+  p_bincue->i_files++;
+  return true;
+}
+
 static bool
 parse_cuefile (_img_private_t *cd, const char *psz_cue_name)
 {
+  _bincue_private_t *p_bincue = bincue_private(cd);
   /* The below declarations may be common in other image-parse routines. */
   FILE *fp;
   char         psz_line[MAXLINE];   /* text of current line read in file fp. */
@@ -315,6 +507,10 @@ parse_cuefile (_img_private_t *cd, const char *psz_cue_name)
   /* The below declarations may be unique to this image-parse routine. */
   int start_index;
   bool b_first_index_for_track=false;
+  char *psz_file = NULL;        /* the current FILE */
+  lsn_t i_file_base = 0;        /* LSN of its first sector */
+  int i_file_extent = -1;       /* its first run in extents[], if any */
+  int i_extent_track = -1;      /* the track of the last run */
 
   if (NULL == psz_cue_name)
     return false;
@@ -477,22 +673,35 @@ parse_cuefile (_img_private_t *cd, const char *psz_cue_name)
 
         /* FILE "<filename>" <BINARY|WAVE|other?> */
       } else if (0 == strcmp ("FILE", psz_keyword)) {
-        if (NULL != (psz_field = strtok_r(NULL, "\"\t\n\r", &saveptr))) {
+        if (NULL == (psz_field = strtok_r(NULL, "\"\t\n\r", &saveptr)))
+          goto format_error;
+        if (cd) {
           char *dirname = cdio_dirname(psz_cue_name);
           char *filename = cdio_abspath(dirname, psz_field);
-          if (cd) {
-            /* The "source" argument and an earlier FILE are replaced */
+
+          free(dirname);
+          /* The FILE before ends here, and this one begins after it;
+             one with no INDEX in it is replaced, as ever. */
+          if (psz_file && i_file_extent < 0) {
+            cdio_stdio_destroy(p_bincue->files[--p_bincue->i_files]);
+            p_bincue->files[p_bincue->i_files] = NULL;
+          } else if (psz_file && !end_file(cd, i_file_extent, &i_file_base,
+                                           psz_cue_name, log_level)) {
+            free(filename);
+            goto err_exit;
+          }
+          if (!open_file(cd, filename, psz_cue_name, log_level)) {
+            free(filename);
+            goto err_exit;
+          }
+          /* The "source" is the first FILE. */
+          if (1 == p_bincue->i_files) {
             free(cd->gen.source_name);
             cd->gen.source_name = strdup(filename);
-            if (i >= 0) {
-              free(cd->tocent[i].filename);
-              cd->tocent[i].filename = strdup(filename);
-            }
           }
-          free(filename);
-          free(dirname);
-        } else {
-          goto format_error;
+          free(psz_file);
+          psz_file = filename;
+          i_file_extent = -1;
         }
 
         /* TRACK N <mode> */
@@ -537,7 +746,19 @@ parse_cuefile (_img_private_t *cd, const char *psz_cue_name)
                        CDIO_CD_MAX_TRACKS);
               goto err_exit;
             }
+            /* No FILE before it: the "source" one. */
+            if (!psz_file) {
+              if (!cd->gen.source_name
+                  || !open_file(cd, cd->gen.source_name, psz_cue_name,
+                                log_level))
+                goto err_exit;
+              psz_file = strdup(cd->gen.source_name);
+              i_file_base = 0;
+              i_file_extent = -1;
+            }
             this_track = &(cd->tocent[cd->gen.i_tracks]);
+            free(this_track->filename);
+            this_track->filename    = strdup(psz_file);
             this_track->track_num   = cd->gen.i_tracks;
             this_track->num_indices = 0;
             b_first_index_for_track = false;
@@ -861,6 +1082,13 @@ parse_cuefile (_img_private_t *cd, const char *psz_cue_name)
               track_info_t  *this_track=
                 &(cd->tocent[cd->gen.i_tracks - 1]);
 
+              /* An INDEX counts from its FILE's start. */
+              if (!add_extent(cd, cd->gen.i_tracks - 1, i_file_base,
+                              (lsn_t) lba, &i_file_extent, &i_extent_track,
+                              psz_cue_name, log_level))
+                goto err_exit;
+              lba += i_file_base;
+
               switch (start_index) {
 
               case 0:
@@ -953,8 +1181,12 @@ parse_cuefile (_img_private_t *cd, const char *psz_cue_name)
   }
 
   if (NULL != cd) {
+    if (!psz_file || !end_file(cd, i_file_extent, &i_file_base, psz_cue_name,
+                               log_level))
+      goto err_exit;
     cd->gen.toc_init = true;
   }
+  free(psz_file);
 
   fclose (fp);
   return true;
@@ -974,6 +1206,7 @@ parse_cuefile (_img_private_t *cd, const char *psz_cue_name)
            psz_cue_name, i_line, psz_keyword);
 
  err_exit:
+  free(psz_file);
   fclose (fp);
   return false;
 
@@ -988,17 +1221,28 @@ _read_audio_sectors_bincue (void *p_user_data, void *data, lsn_t lsn,
                           unsigned int nblocks)
 {
   _img_private_t *p_env = p_user_data;
-  int ret;
+  uint8_t *p = data;
 
-  ret = cdio_stream_seek (p_env->gen.data_source,
-            lsn * CDIO_CD_FRAMESIZE_RAW, SEEK_SET);
-  if (ret!=0) return ret;
+  /* A run at a time: whole 2352-byte frames, from their FILE. */
+  while (nblocks > 0) {
+    const image_extent_t *e = find_extent(p_env, lsn);
+    unsigned int n;
+    size_t size;
 
-  ret = cdio_stream_read (p_env->gen.data_source, data,
-            CDIO_CD_FRAMESIZE_RAW, nblocks);
-
-  /* ret is number of bytes if okay, but we need to return 0 okay. */
-  return ret == 0;
+    if (!e || CDIO_CD_FRAMESIZE_RAW != e->blocksize) return DRIVER_OP_ERROR;
+    n = (unsigned int) (e->lsn + e->count - lsn);
+    if (n > nblocks) n = nblocks;
+    size = (size_t) n * CDIO_CD_FRAMESIZE_RAW;
+    if (0 != cdio_stream_seek(e->data_source,
+                              e->offset + (off_t) (lsn - e->lsn)
+                              * CDIO_CD_FRAMESIZE_RAW, SEEK_SET)
+        || cdio_stream_read(e->data_source, p, size, 1) != (ssize_t) size)
+      return DRIVER_OP_ERROR;
+    p += size;
+    lsn += (lsn_t) n;
+    nblocks -= n;
+  }
+  return DRIVER_OP_SUCCESS;
 }
 
 /**
@@ -1010,16 +1254,10 @@ _read_mode1_sector_bincue (void *p_user_data, void *data, lsn_t lsn,
                            bool b_form2)
 {
   _img_private_t *p_env = p_user_data;
-  int ret;
-  char buf[CDIO_CD_FRAMESIZE_RAW] = { 0, };
-  int blocksize = CDIO_CD_FRAMESIZE_RAW;
+  uint8_t buf[CDIO_CD_FRAMESIZE_RAW];
+  driver_return_code_t ret = read_frame(p_env, lsn, buf);
 
-  ret = cdio_stream_seek (p_env->gen.data_source, lsn * blocksize, SEEK_SET);
-  if (ret!=0) return ret;
-
-  /* FIXME: Not completely sure the below is correct. */
-  ret = cdio_stream_read (p_env->gen.data_source, buf, CDIO_CD_FRAMESIZE_RAW, 1);
-  if (ret==0) return ret;
+  if (DRIVER_OP_SUCCESS != ret) return ret;
 
   memcpy (data, buf + CDIO_CD_SYNC_SIZE + CDIO_CD_HEADER_SIZE,
           b_form2 ? M2RAW_SECTOR_SIZE: CDIO_CD_FRAMESIZE);
@@ -1059,22 +1297,12 @@ _read_mode2_sector_bincue (void *p_user_data, void *data, lsn_t lsn,
                          bool b_form2)
 {
   _img_private_t *p_env = p_user_data;
-  int ret;
-  char buf[CDIO_CD_FRAMESIZE_RAW] = { 0, };
+  uint8_t buf[CDIO_CD_FRAMESIZE_RAW];
+  /* The sector at its place in a whole frame, whatever its FILE holds
+     of it. */
+  driver_return_code_t ret = read_frame(p_env, lsn, buf);
 
-  /* NOTE: The logic below seems a bit wrong and convoluted
-     to me, but passes the regression tests. (Perhaps it is why we get
-     valgrind errors in vcdxrip). Leave it the way it was for now.
-     Review this sector 2336 stuff later.
-  */
-
-  int blocksize = CDIO_CD_FRAMESIZE_RAW;
-
-  ret = cdio_stream_seek (p_env->gen.data_source, lsn * blocksize, SEEK_SET);
-  if (ret!=0) return ret;
-
-  ret = cdio_stream_read (p_env->gen.data_source, buf, CDIO_CD_FRAMESIZE_RAW, 1);
-  if (ret==0) return ret;
+  if (DRIVER_OP_SUCCESS != ret) return ret;
 
 
   /* See NOTE above. */
@@ -1367,6 +1595,23 @@ cdio_open_bincue (const char *psz_source)
   }
 }
 
+/**
+  Close the BIN/CUE driver's FILEs, then free what every image driver
+  has.
+*/
+static void
+_free_bincue (void *p_user_data)
+{
+  _img_private_t *p_env = p_user_data;
+  _bincue_private_t *p_bincue = bincue_private(p_env);
+  int i;
+
+  if (NULL == p_env) return;
+  for (i = 0; i < p_bincue->i_files; i++)
+    if (p_bincue->files[i]) cdio_stdio_destroy(p_bincue->files[i]);
+  _free_image(p_user_data);
+}
+
 CdIo_t *
 cdio_open_cue (const char *psz_cue_name)
 {
@@ -1379,7 +1624,7 @@ cdio_open_cue (const char *psz_cue_name)
   memset( &_funcs, 0, sizeof(_funcs) );
 
   _funcs.eject_media           = _eject_media_image;
-  _funcs.free                  = _free_image;
+  _funcs.free                  = _free_bincue;
   _funcs.get_arg               = _get_arg_image;
   _funcs.get_cdtext            = _get_cdtext_image;
   _funcs.get_cdtext_raw        = NULL;
@@ -1446,7 +1691,7 @@ cdio_open_cue (const char *psz_cue_name)
   if (_init_bincue(p_data)) {
     return ret;
   } else {
-    _free_image(p_data);
+    _free_bincue(p_data);
     free(ret);
     return NULL;
   }
