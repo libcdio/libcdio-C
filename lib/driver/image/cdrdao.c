@@ -76,7 +76,24 @@
 #endif
 
 #include "image_common.h"
+
 #include "cdtext_private.h"
+
+/* The cdrdao driver's own data: what every image driver has first (see
+   image_common.h), then what is this driver's alone. */
+typedef struct {
+  _img_private_t img;
+  internal_position_t pos;    /* where _lseek_cdrdao() left _read_cdrdao() */
+  lsn_t         last_read_lsn; /* Last audio sector read, whose sub-channel
+                                  cdio_audio_read_subchannel() returns */
+} _cdrdao_private_t;
+
+/* The cdrdao driver's own part of @p_env, which is the start of it. */
+static inline _cdrdao_private_t *
+cdrdao_private(_img_private_t *p_env)
+{
+  return (_cdrdao_private_t *) p_env;
+}
 
 static lsn_t get_disc_last_lsn_cdrdao (void *p_user_data);
 static bool parse_tocfile (_img_private_t *cd, const char *p_toc_name);
@@ -148,6 +165,7 @@ static off_t
 _lseek_cdrdao (void *user_data, off_t offset, int whence)
 {
   _img_private_t *env = user_data;
+  _cdrdao_private_t *p_cdrdao = cdrdao_private(env);
 
   /* real_offset is the real byte offset inside the disk image
      The number below was determined empirically. I'm guessing
@@ -157,22 +175,22 @@ _lseek_cdrdao (void *user_data, off_t offset, int whence)
 
   unsigned int i;
 
-  env->pos.lba = 0;
+  p_cdrdao->pos.lba = 0;
   for (i=0; i<env->gen.i_tracks; i++) {
     track_info_t  *this_track=&(env->tocent[i]);
-    env->pos.index = i;
+    p_cdrdao->pos.index = i;
     if ( (this_track->sec_count*this_track->datasize) >= offset) {
       int blocks            = (int) (offset / this_track->datasize);
       int rem               = (int) (offset % this_track->datasize);
       off_t block_offset    = blocks * this_track->blocksize;
       real_offset          += block_offset + rem;
-      env->pos.buff_offset = rem;
-      env->pos.lba        += (lba_t)blocks;
+      p_cdrdao->pos.buff_offset = rem;
+      p_cdrdao->pos.lba        += (lba_t)blocks;
       break;
     }
     real_offset   += this_track->sec_count*this_track->blocksize;
     offset        -= this_track->sec_count*this_track->datasize;
-    env->pos.lba += this_track->sec_count;
+    p_cdrdao->pos.lba += this_track->sec_count;
   }
 
   if (i==env->gen.i_tracks) {
@@ -195,15 +213,16 @@ static ssize_t
 _read_cdrdao (void *user_data, void *data, size_t size)
 {
   _img_private_t *env = user_data;
+  _cdrdao_private_t *p_cdrdao = cdrdao_private(env);
   char buf[CDIO_CD_FRAMESIZE_RAW] = { 0, };
   char *p = data;
   ssize_t final_size=0;
   ssize_t this_size;
-  track_info_t  *this_track=&(env->tocent[env->pos.index]);
+  track_info_t  *this_track=&(env->tocent[p_cdrdao->pos.index]);
   ssize_t skip_size = this_track->datastart + this_track->endsize;
 
   while (size > 0) {
-    int rem = (int) (this_track->datasize - env->pos.buff_offset);
+    int rem = (int) (this_track->datasize - p_cdrdao->pos.buff_offset);
     /* Nothing left of this sector to read. */
     if (rem <= 0)
       break;
@@ -229,18 +248,18 @@ _read_cdrdao (void *user_data, void *data, size_t size)
     cdio_stream_read(this_track->data_source, buf, skip_size, 1);
 
     /* Get ready to read another sector. */
-    env->pos.buff_offset=0;
-    env->pos.lba++;
+    p_cdrdao->pos.buff_offset=0;
+    p_cdrdao->pos.lba++;
 
     /* Have gone into next track. pos.lba counts sectors from the
        start of the image, from 0, while start_lba includes the
        pregap. The entry after the last track's is the lead-out, which
        holds no data: stay in the last track. */
-    if (env->pos.index + 1 < env->gen.i_tracks
-        && cdio_lsn_to_lba(env->pos.lba)
-           >= env->tocent[env->pos.index+1].start_lba) {
-      env->pos.index++;
-      this_track=&(env->tocent[env->pos.index]);
+    if (p_cdrdao->pos.index + 1 < env->gen.i_tracks
+        && cdio_lsn_to_lba(p_cdrdao->pos.lba)
+           >= env->tocent[p_cdrdao->pos.index+1].start_lba) {
+      p_cdrdao->pos.index++;
+      this_track=&(env->tocent[p_cdrdao->pos.index]);
       skip_size = this_track->datastart + this_track->endsize;
     }
   }
@@ -1223,7 +1242,7 @@ _read_audio_sectors_cdrdao (void *user_data, void *data, lsn_t lsn,
       p += CDIO_CD_FRAMESIZE_RAW;
     }
     if (nblocks)
-      env->last_read_lsn = lsn + nblocks - 1;
+      cdrdao_private(env)->last_read_lsn = lsn + nblocks - 1;
     return DRIVER_OP_SUCCESS;
   }
 
@@ -1286,7 +1305,7 @@ _read_audio_sectors_sub_cdrdao (void *user_data, void *data, lsn_t lsn,
       _get_subq_cdrdao(buf + CDIO_CD_FRAMESIZE_RAW, p);
     }
     p += sub_size;
-    env->last_read_lsn = lsn + i;
+    cdrdao_private(env)->last_read_lsn = lsn + i;
   }
   return DRIVER_OP_SUCCESS;
 }
@@ -1301,9 +1320,10 @@ static driver_return_code_t
 _audio_read_subchannel_cdrdao (void *p_user_data,
 			       cdio_subchannel_t *p_subchannel)
 {
-  const _img_private_t *env = p_user_data;
+  const _cdrdao_private_t *p_cdrdao = p_user_data;
+  const _img_private_t *env = &p_cdrdao->img;
   const track_info_t *this_track =
-    _get_data_track_cdrdao(env, env->last_read_lsn);
+    _get_data_track_cdrdao(env, p_cdrdao->last_read_lsn);
   uint8_t buf[CDIO_CD_FRAMESIZE_RAW + CDIO_CD_FRAMESIZE_SUB];
   uint8_t q[CDIO_CD_FRAMESIZE_SUB / 8];
   lsn_t lsn;
@@ -1312,7 +1332,8 @@ _audio_read_subchannel_cdrdao (void *p_user_data,
       IMAGE_SUBCHANNEL_RW_RAW != this_track->subchannel)
     return DRIVER_OP_UNSUPPORTED;
 
-  for (lsn = env->last_read_lsn; lsn > env->last_read_lsn - 10; lsn--) {
+  for (lsn = p_cdrdao->last_read_lsn; lsn > p_cdrdao->last_read_lsn - 10;
+       lsn--) {
     driver_return_code_t ret;
 
     this_track = _get_data_track_cdrdao(env, lsn);
@@ -1682,7 +1703,7 @@ cdio_open_cdrdao (const char *psz_cue_name)
 
   if (NULL == psz_cue_name) return NULL;
 
-  p_data                  = calloc(1, sizeof (_img_private_t));
+  p_data                  = calloc(1, sizeof (_cdrdao_private_t));
   if (NULL == p_data) return NULL;
 
   p_data->gen.init        = false;

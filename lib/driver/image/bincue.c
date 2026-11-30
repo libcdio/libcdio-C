@@ -87,6 +87,21 @@
 
 static lsn_t get_disc_last_lsn_bincue(void *p_user_data);
 #include "image_common.h"
+
+/* The BIN/CUE driver's own data: what every image driver has first (see
+   image_common.h), then what is this driver's alone. */
+typedef struct {
+  _img_private_t img;
+  internal_position_t pos;    /* where _lseek_bincue() left _read_bincue() */
+} _bincue_private_t;
+
+/* The BIN/CUE driver's own part of @p_env, which is the start of it. */
+static inline _bincue_private_t *
+bincue_private(_img_private_t *p_env)
+{
+  return (_bincue_private_t *) p_env;
+}
+
 static bool parse_cuefile(_img_private_t *cd, const char *toc_name);
 
 /**
@@ -144,6 +159,7 @@ static off_t
 _lseek_bincue (void *p_user_data, off_t offset, int whence)
 {
   _img_private_t *p_env = p_user_data;
+  _bincue_private_t *p_bincue = bincue_private(p_env);
 
   /* real_offset is the real byte offset inside the disk image
      The number below was determined empirically. I'm guessing
@@ -153,7 +169,7 @@ _lseek_bincue (void *p_user_data, off_t offset, int whence)
 
   unsigned int i_track;
 
-  p_env->pos.lba = 0;
+  p_bincue->pos.lba = 0;
   for (i_track=0; i_track<p_env->gen.i_tracks; i_track++) {
     track_info_t  *this_track;
 
@@ -164,19 +180,19 @@ _lseek_bincue (void *p_user_data, off_t offset, int whence)
 
     this_track=&(p_env->tocent[i_track]);
 
-    p_env->pos.index = i_track;
+    p_bincue->pos.index = i_track;
     if ( (this_track->sec_count*this_track->datasize) >= offset) {
       int blocks            = (int) (offset / this_track->datasize);
       int rem               = (int) (offset % this_track->datasize);
       off_t block_offset    = blocks * this_track->blocksize;
       real_offset          += block_offset + rem;
-      p_env->pos.buff_offset = rem;
-      p_env->pos.lba       += (lba_t) blocks;
+      p_bincue->pos.buff_offset = rem;
+      p_bincue->pos.lba       += (lba_t) blocks;
       break;
     }
     real_offset   += this_track->sec_count*this_track->blocksize;
     offset        -= this_track->sec_count*this_track->datasize;
-    p_env->pos.lba += this_track->sec_count;
+    p_bincue->pos.lba += this_track->sec_count;
   }
 
   if (i_track==p_env->gen.i_tracks) {
@@ -199,15 +215,16 @@ static ssize_t
 _read_bincue (void *p_user_data, void *data, size_t size)
 {
   _img_private_t *p_env = p_user_data;
+  _bincue_private_t *p_bincue = bincue_private(p_env);
   char buf[CDIO_CD_FRAMESIZE_RAW] = { 0, };
   char *p = data;
   ssize_t final_size=0;
   ssize_t this_size;
-  track_info_t  *this_track=&(p_env->tocent[p_env->pos.index]);
+  track_info_t  *this_track=&(p_env->tocent[p_bincue->pos.index]);
   ssize_t skip_size = this_track->datastart + this_track->endsize;
 
   while (size > 0) {
-    long int rem = (long int) (this_track->datasize - p_env->pos.buff_offset);
+    long int rem = (long int) (this_track->datasize - p_bincue->pos.buff_offset);
     /* Nothing left of this sector to read. */
     if (rem <= 0)
       break;
@@ -233,18 +250,18 @@ _read_bincue (void *p_user_data, void *data, size_t size)
     cdio_stream_read(p_env->gen.data_source, buf, skip_size, 1);
 
     /* Get ready to read another sector. */
-    p_env->pos.buff_offset=0;
-    p_env->pos.lba++;
+    p_bincue->pos.buff_offset=0;
+    p_bincue->pos.lba++;
 
     /* Have gone into next track. pos.lba counts sectors from the
        start of the image, from 0, while start_lba includes the
        pregap. The entry after the last track's is the lead-out, which
        holds no data: stay in the last track. */
-    if (p_env->pos.index + 1 < p_env->gen.i_tracks
-        && cdio_lsn_to_lba(p_env->pos.lba)
-           >= p_env->tocent[p_env->pos.index+1].start_lba) {
-      p_env->pos.index++;
-      this_track=&(p_env->tocent[p_env->pos.index]);
+    if (p_bincue->pos.index + 1 < p_env->gen.i_tracks
+        && cdio_lsn_to_lba(p_bincue->pos.lba)
+           >= p_env->tocent[p_bincue->pos.index+1].start_lba) {
+      p_bincue->pos.index++;
+      this_track=&(p_env->tocent[p_bincue->pos.index]);
       skip_size = this_track->datastart + this_track->endsize;
     }
   }
@@ -1400,7 +1417,7 @@ cdio_open_cue (const char *psz_cue_name)
 
   if (NULL == psz_cue_name) return NULL;
 
-  p_data                 = calloc(1, sizeof (_img_private_t));
+  p_data                 = calloc(1, sizeof (_bincue_private_t));
   if (NULL == p_data) return NULL;
   p_data->gen.init       = false;
   p_data->psz_cue_name   = NULL;
