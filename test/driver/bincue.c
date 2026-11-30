@@ -848,6 +848,134 @@ check_file_types(void)
   return ret;
 }
 
+/* @n sectors from @lsn read as zeros: silence no FILE holds. */
+static int
+reads_silence(CdIo_t *p_cdio, lsn_t lsn, int n, const char *what)
+{
+  unsigned char buf[CDIO_CD_FRAMESIZE_RAW];
+  int i, k;
+
+  for (i = 0; i < n; i++) {
+    if (DRIVER_OP_SUCCESS != cdio_read_audio_sectors(p_cdio, buf, lsn + i, 1))
+    {
+      printf("Incorrect: %s: sector %ld doesn't read.\n", what,
+             (long) (lsn + i));
+      return 1;
+    }
+    for (k = 0; k < CDIO_CD_FRAMESIZE_RAW; k++)
+      if (buf[k]) {
+        printf("Incorrect: %s: sector %ld isn't silence.\n", what,
+               (long) (lsn + i));
+        return 1;
+      }
+  }
+  return 0;
+}
+
+/* PREGAP: silence no FILE holds before a track, as written after a
+   mixed-mode disc's data track, and for a silent hidden first track. */
+static int
+check_pregap_silence(void)
+{
+  CdIo_t *p_cdio;
+  unsigned char buf[CDIO_CD_FRAMESIZE_RAW];
+  int ret = 0;
+
+  if (write_sectors("bincue-1.bin", 0, 300, RAW_LE, false)
+      || write_sectors("bincue-2.bin", 450, 200, RAW_LE, false))
+    return 1;
+  p_cdio = open_cue("FILE \"bincue-1.bin\" BINARY\n"
+                    "  TRACK 01 MODE1/2352\n"
+                    "    INDEX 01 00:00:00\n"
+                    "FILE \"bincue-2.bin\" BINARY\n"
+                    "  TRACK 02 AUDIO\n"
+                    "    PREGAP 00:02:00\n"
+                    "    INDEX 01 00:00:00\n");
+  if (!p_cdio) {
+    printf("Incorrect: a PREGAP after a data track doesn't open.\n");
+    remove_files();
+    return 1;
+  }
+  if (cdio_get_track_lsn(p_cdio, 2) != 450
+      || cdio_get_track_pregap_lsn(p_cdio, 2) != 300
+      || cdio_get_track_lsn(p_cdio, CDIO_CDROM_LEADOUT_TRACK) != 650) {
+    printf("Incorrect: PREGAP: track 2 at %ld, its pregap at %ld, the "
+           "lead-out at %ld; not 450, 300 and 650.\n",
+           (long) cdio_get_track_lsn(p_cdio, 2),
+           (long) cdio_get_track_pregap_lsn(p_cdio, 2),
+           (long) cdio_get_track_lsn(p_cdio, CDIO_CDROM_LEADOUT_TRACK));
+    ret = 1;
+  }
+  if (reads_silence(p_cdio, 300, 150, "PREGAP")
+      || DRIVER_OP_SUCCESS != cdio_read_audio_sectors(p_cdio, buf, 450, 1)
+      || holds_sector(buf, sizeof(buf), 450, "after a PREGAP"))
+    ret = 1;
+  cdio_destroy(p_cdio);
+
+  /* Before track 1: the disc's first sectors. */
+  if (write_sectors("bincue-1.bin", 150, 300, RAW_LE, false))
+    return 1;
+  p_cdio = open_cue("FILE \"bincue-1.bin\" BINARY\n"
+                    "  TRACK 01 AUDIO\n"
+                    "    PREGAP 00:02:00\n"
+                    "    INDEX 01 00:00:00\n");
+  if (!p_cdio || cdio_get_track_lsn(p_cdio, 1) != 150
+      || cdio_get_track_pregap_lsn(p_cdio, 1) != 0
+      || reads_silence(p_cdio, 0, 150, "track 1's PREGAP")
+      || DRIVER_OP_SUCCESS != cdio_read_audio_sectors(p_cdio, buf, 150, 1)
+      || holds_sector(buf, sizeof(buf), 150, "after track 1's PREGAP")) {
+    printf("Incorrect: a PREGAP before track 1.\n");
+    ret = 1;
+  }
+  if (p_cdio) cdio_destroy(p_cdio);
+  remove_files();
+  return ret;
+}
+
+/* POSTGAP: silence no FILE holds after a track, between two tracks of a
+   FILE and after the last. Each file sector holds its place in the file
+   here: sectors after the gap are 75 on on the disc. */
+static int
+check_postgap_silence(void)
+{
+  CdIo_t *p_cdio;
+  unsigned char buf[CDIO_CD_FRAMESIZE_RAW];
+  int ret = 0;
+
+  if (write_sectors("bincue-1.bin", 0, 300, RAW_LE, false))
+    return 1;
+  p_cdio = open_cue("FILE \"bincue-1.bin\" BINARY\n"
+                    "  TRACK 01 AUDIO\n"
+                    "    INDEX 01 00:00:00\n"
+                    "    POSTGAP 00:01:00\n"
+                    "  TRACK 02 AUDIO\n"
+                    "    INDEX 01 00:02:00\n"
+                    "    POSTGAP 00:00:10\n");
+  if (!p_cdio) {
+    printf("Incorrect: POSTGAPs don't open.\n");
+    remove_files();
+    return 1;
+  }
+  if (cdio_get_track_lsn(p_cdio, 2) != 225
+      || cdio_get_track_lsn(p_cdio, CDIO_CDROM_LEADOUT_TRACK) != 385) {
+    printf("Incorrect: POSTGAP: track 2 at %ld, the lead-out at %ld; not "
+           "225 and 385.\n",
+           (long) cdio_get_track_lsn(p_cdio, 2),
+           (long) cdio_get_track_lsn(p_cdio, CDIO_CDROM_LEADOUT_TRACK));
+    ret = 1;
+  }
+  if (DRIVER_OP_SUCCESS != cdio_read_audio_sectors(p_cdio, buf, 149, 1)
+      || holds_sector(buf, sizeof(buf), 149, "before a POSTGAP")
+      || reads_silence(p_cdio, 150, 75, "POSTGAP")
+      || DRIVER_OP_SUCCESS != cdio_read_audio_sectors(p_cdio, buf, 225, 1)
+      || holds_sector(buf, sizeof(buf), 150, "after a POSTGAP")
+      || reads_silence(p_cdio, 375, 10, "the last POSTGAP"))
+    ret = 1;
+  cdio_destroy(p_cdio);
+  remove_files();
+  return ret;
+}
+
 static int
 check_mode2_seek(const char *cue_name, const char *mode)
 {
@@ -920,6 +1048,8 @@ main(int argc, const char *argv[])
   if (check_files_gaps_appended() || check_files_gaps_prepended()
       || check_cooked_file() || check_many_files()
       || check_too_many_runs() || check_file_types())
+    ret = 1;
+  if (check_pregap_silence() || check_postgap_silence())
     ret = 1;
 
   for (i=0; i<NUM_GOOD_CUES; i++) {
