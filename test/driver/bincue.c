@@ -471,12 +471,14 @@ check_repeated_keywords(void)
    first four bytes, little-endian, and in the rest the low byte of it,
    so a read shows which sector it got. */
 
-enum file_kind { RAW_LE, COOKED_2048 };
+enum file_kind { RAW_LE, RAW_BE, COOKED_2048 };
 
-/* @count sectors from @lsn into @name: whole frames, or 2048-byte user
-   data. */
+/* @count sectors from @lsn into @name: whole frames, their samples
+   big-endian for RAW_BE, or 2048-byte user data. A WAVE header (with
+   a chunk before "fmt ", as some writers put) when @wave. */
 static int
-write_sectors(const char *name, lsn_t lsn, int count, enum file_kind kind)
+write_sectors(const char *name, lsn_t lsn, int count, enum file_kind kind,
+              bool wave)
 {
   FILE *f = fopen(name, "wb");
   int size = COOKED_2048 == kind ? CDIO_CD_FRAMESIZE : CDIO_CD_FRAMESIZE_RAW;
@@ -487,11 +489,26 @@ write_sectors(const char *name, lsn_t lsn, int count, enum file_kind kind)
     printf("Can't create %s\n", name);
     return 1;
   }
+  if (wave) {
+    static const unsigned char head[] = {
+      'R','I','F','F', 0,0,0,0, 'W','A','V','E',
+      'L','I','S','T', 4,0,0,0, 'I','N','F','O',
+      'f','m','t',' ', 16,0,0,0, 1,0, 2,0, 0x44,0xAC,0,0,
+      0x10,0xB1,2,0, 4,0, 16,0,
+      'd','a','t','a', 0,0,0,0 };
+    fwrite(head, 1, sizeof(head), f);
+  }
   for (i = 0; i < count; i++) {
     lsn_t n = lsn + i;
     memset(sector, n & 0xFF, sizeof(sector));
     for (k = 0; k < 4; k++)
       sector[k] = (unsigned char) (n >> (8 * k));
+    if (RAW_BE == kind)
+      for (k = 0; k + 1 < size; k += 2) {
+        unsigned char b = sector[k];
+        sector[k] = sector[k + 1];
+        sector[k + 1] = b;
+      }
     fwrite(sector, 1, size, f);
   }
   fclose(f);
@@ -532,6 +549,8 @@ remove_files(void)
   remove("bincue-files.cue");
   remove("bincue-1.bin");
   remove("bincue-2.bin");
+  remove("bincue-3.wav");
+  remove("bincue-4.bin");
 }
 
 /* EAC's "gaps appended": a file a track, each
@@ -544,8 +563,8 @@ check_files_gaps_appended(void)
   unsigned char buf[2 * CDIO_CD_FRAMESIZE_RAW];
   int ret = 0;
 
-  if (write_sectors("bincue-1.bin", 0, 300, RAW_LE)
-      || write_sectors("bincue-2.bin", 300, 200, RAW_LE))
+  if (write_sectors("bincue-1.bin", 0, 300, RAW_LE, false)
+      || write_sectors("bincue-2.bin", 300, 200, RAW_LE, false))
     return 1;
   p_cdio = open_cue("FILE \"bincue-1.bin\" BINARY\n"
                     "  TRACK 01 AUDIO\n"
@@ -589,7 +608,7 @@ check_files_gaps_appended(void)
 }
 
 /* Redump's: a FILE a track, each pregap at the start of its own track's
-   file; a Mode 1 data track first. */
+   file; a Mode 1 data track first, unquoted. */
 static int
 check_files_gaps_prepended(void)
 {
@@ -597,10 +616,10 @@ check_files_gaps_prepended(void)
   unsigned char buf[CDIO_CD_FRAMESIZE_RAW];
   int ret = 0;
 
-  if (write_sectors("bincue-1.bin", 0, 300, RAW_LE)
-      || write_sectors("bincue-2.bin", 300, 350, RAW_LE))
+  if (write_sectors("bincue-1.bin", 0, 300, RAW_LE, false)
+      || write_sectors("bincue-2.bin", 300, 350, RAW_LE, false))
     return 1;
-  p_cdio = open_cue("FILE \"bincue-1.bin\" BINARY\n"
+  p_cdio = open_cue("FILE bincue-1.bin BINARY\n"
                     "  TRACK 01 MODE1/2352\n"
                     "    INDEX 01 00:00:00\n"
                     "FILE \"bincue-2.bin\" BINARY\n"
@@ -656,7 +675,7 @@ check_many_files(void)
   if (!f) return 1;
   for (i = 1; i <= CDIO_CD_MAX_TRACKS; i++) {
     snprintf(name, sizeof(name), "bincue-f%02d.bin", i);
-    if (write_sectors(name, 2 * (i - 1), 2, RAW_LE)) {
+    if (write_sectors(name, 2 * (i - 1), 2, RAW_LE, false)) {
       fclose(f);
       return 1;
     }
@@ -724,8 +743,8 @@ check_cooked_file(void)
   unsigned char buf[CDIO_CD_FRAMESIZE_RAW];
   int ret = 0;
 
-  if (write_sectors("bincue-1.bin", 0, 200, COOKED_2048)
-      || write_sectors("bincue-2.bin", 200, 160, RAW_LE))
+  if (write_sectors("bincue-1.bin", 0, 200, COOKED_2048, false)
+      || write_sectors("bincue-2.bin", 200, 160, RAW_LE, false))
     return 1;
   p_cdio = open_cue("FILE \"bincue-1.bin\" BINARY\n"
                     "  TRACK 01 MODE1/2048\n"
@@ -759,6 +778,72 @@ check_cooked_file(void)
     ret = 1;
   }
   cdio_destroy(p_cdio);
+  remove_files();
+  return ret;
+}
+
+/* FILE types: WAVE (past its header) and MOTOROLA (big-endian samples),
+   after a cooked MODE1/2048 track. */
+static int
+check_file_types(void)
+{
+  CdIo_t *p_cdio;
+  unsigned char buf[CDIO_CD_FRAMESIZE_RAW];
+  int ret = 0;
+
+  if (write_sectors("bincue-1.bin", 0, 200, COOKED_2048, false)
+      || write_sectors("bincue-3.wav", 200, 160, RAW_LE, true)
+      || write_sectors("bincue-4.bin", 360, 170, RAW_BE, false))
+    return 1;
+  p_cdio = open_cue("FILE \"bincue-1.bin\" BINARY\n"
+                    "  TRACK 01 MODE1/2048\n"
+                    "    INDEX 01 00:00:00\n"
+                    "FILE \"bincue-3.wav\" WAVE\n"
+                    "  TRACK 02 AUDIO\n"
+                    "    INDEX 01 00:00:00\n"
+                    "FILE \"bincue-4.bin\" MOTOROLA\n"
+                    "  TRACK 03 AUDIO\n"
+                    "    INDEX 01 00:00:00\n");
+  if (!p_cdio) {
+    printf("Incorrect: WAVE, MOTOROLA and MODE1/2048 FILEs don't open.\n");
+    remove_files();
+    return 1;
+  }
+  if (cdio_get_track_lsn(p_cdio, 2) != 200
+      || cdio_get_track_lsn(p_cdio, 3) != 360
+      || cdio_get_track_lsn(p_cdio, CDIO_CDROM_LEADOUT_TRACK) != 530) {
+    printf("Incorrect: FILE types: tracks 2 and 3 at %ld and %ld, the "
+           "lead-out at %ld; not 200, 360 and 530.\n",
+           (long) cdio_get_track_lsn(p_cdio, 2),
+           (long) cdio_get_track_lsn(p_cdio, 3),
+           (long) cdio_get_track_lsn(p_cdio, CDIO_CDROM_LEADOUT_TRACK));
+    ret = 1;
+  }
+  if (DRIVER_OP_SUCCESS != cdio_read_mode1_sector(p_cdio, buf, 199, false)
+      || holds_sector(buf, CDIO_CD_FRAMESIZE, 199, "MODE1/2048")
+      || DRIVER_OP_SUCCESS != cdio_read_audio_sectors(p_cdio, buf, 200, 1)
+      || holds_sector(buf, sizeof(buf), 200, "WAVE")
+      || DRIVER_OP_SUCCESS != cdio_read_audio_sectors(p_cdio, buf, 529, 1)
+      || holds_sector(buf, sizeof(buf), 529, "MOTOROLA")) {
+    printf("Incorrect: reads of WAVE, MOTOROLA and MODE1/2048 FILEs.\n");
+    ret = 1;
+  }
+  /* A cooked track has no whole frames to read as audio. */
+  if (DRIVER_OP_SUCCESS == cdio_read_audio_sectors(p_cdio, buf, 0, 1)) {
+    printf("Incorrect: an audio read of a MODE1/2048 FILE.\n");
+    ret = 1;
+  }
+  cdio_destroy(p_cdio);
+
+  /* A type it cannot read. */
+  p_cdio = open_cue("FILE \"bincue-1.bin\" AIFF\n"
+                    "  TRACK 01 AUDIO\n"
+                    "    INDEX 01 00:00:00\n");
+  if (p_cdio) {
+    printf("Incorrect: an AIFF FILE opens.\n");
+    cdio_destroy(p_cdio);
+    ret = 1;
+  }
   remove_files();
   return ret;
 }
@@ -834,7 +919,7 @@ main(int argc, const char *argv[])
     ret = 1;
   if (check_files_gaps_appended() || check_files_gaps_prepended()
       || check_cooked_file() || check_many_files()
-      || check_too_many_runs())
+      || check_too_many_runs() || check_file_types())
     ret = 1;
 
   for (i=0; i<NUM_GOOD_CUES; i++) {
