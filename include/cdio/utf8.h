@@ -103,10 +103,4 @@ bool cdio_charset_to_utf8(const char *src, size_t src_len, cdio_utf8_t **dst,
  *  This is a convenience function available on Windows platforms only.
  */
 wchar_t* cdio_utf8_to_wchar(const char* str);
-
-#include <stdio.h> /* for FILE */
-/** \brief Provides an UTF-8 compliant version of fopen for Windows
- *  The parameters and return value are the same as fopen().
- */
-FILE* fopen_utf8(const char* filename, const char* mode);
 #endif

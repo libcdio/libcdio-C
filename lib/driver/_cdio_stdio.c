@@ -60,7 +60,7 @@
 /* Windows' fopen is not UTF-8 compliant, so we use our own */
 #if defined(_WIN32)
 #include <cdio/utf8.h>
-#define CDIO_FOPEN fopen_utf8
+#define CDIO_FOPEN cdio_fopen_utf8
 #else
 #define CDIO_FOPEN fopen
 #endif
