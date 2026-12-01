@@ -43,7 +43,6 @@
 #include <cdio/logging.h>
 #include <cdio/memory.h>
 #include "cdio_assert.h"
-#include "_cdio_stdio.h"
 
 /* Windows requires some basic UTF-8 support outside of Joliet */
 #if defined(_WIN32)
@@ -102,18 +101,6 @@ wchar_t* cdio_utf8_to_wchar(const char* str)
   }
   return wstr;
   }
-
-/* UTF-8 compliant version of fopen() */
-FILE* cdio_fopen_utf8(const char* filename, const char* mode)
-{
-  FILE* ret = NULL;
-  wchar_t* wfilename = cdio_utf8_to_wchar(filename);
-  wchar_t* wmode =  cdio_utf8_to_wchar(mode);
-  ret = _wfopen(wfilename, wmode);
-  cdio_free(wfilename);
-  cdio_free(wmode);
-  return ret;
-}
 #endif
 
 #ifdef HAVE_ICONV

@@ -61,6 +61,18 @@
 #if defined(_WIN32)
 #include <cdio/utf8.h>
 #define CDIO_FOPEN cdio_fopen_utf8
+
+/* UTF-8 compliant version of fopen(), also used by the image drivers */
+FILE* cdio_fopen_utf8(const char* filename, const char* mode)
+{
+  FILE* ret = NULL;
+  wchar_t* wfilename = cdio_utf8_to_wchar(filename);
+  wchar_t* wmode =  cdio_utf8_to_wchar(mode);
+  ret = _wfopen(wfilename, wmode);
+  cdio_free(wfilename);
+  cdio_free(wmode);
+  return ret;
+}
 #else
 #define CDIO_FOPEN fopen
 #endif
