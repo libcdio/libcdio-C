@@ -70,7 +70,7 @@
 #define DEFAULT_CDIO_CDRDAO "videocd.toc"
 
 #ifdef _WIN32
-#define CDIO_FOPEN fopen_utf8
+#define CDIO_FOPEN cdio_fopen_utf8
 #else
 #define CDIO_FOPEN fopen
 #endif

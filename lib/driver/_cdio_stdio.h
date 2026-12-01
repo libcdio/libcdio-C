@@ -36,6 +36,16 @@ CdioDataSource_t * cdio_stdio_new(const char psz_path[]);
 */
 void cdio_stdio_destroy(CdioDataSource_t *p_obj);
 
+#ifdef _WIN32
+#include <stdio.h> /* for FILE */
+/**
+  fopen() for a UTF-8 path, on Windows: the parameters and return value
+  are fopen()'s.  libcdio's own, so not exported: its name is prefixed
+  so that it cannot clash with another library's in a static link.
+*/
+FILE *cdio_fopen_utf8(const char *filename, const char *mode);
+#endif
+
 
 #endif /* CDIO_STDIO_H_ */
 
