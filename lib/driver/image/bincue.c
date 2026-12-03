@@ -777,13 +777,14 @@ parse_cuefile (_img_private_t *cd, const char *psz_cue_name)
         if (0 <= i) {
           while (NULL != (psz_field = strtok_r(NULL, " \t\n\r", &saveptr))) {
             if (0 == strcmp ("PRE", psz_field)) {
-              if (cd) cd->tocent[i].flags |= PRE_EMPHASIS;
+              if (cd) cd->tocent[i].flags |= CDIO_TRACK_FLAG_PRE_EMPHASIS;
             } else if (0 == strcmp ("DCP", psz_field)) {
-              if (cd) cd->tocent[i].flags |= COPY_PERMITTED;
+              if (cd) cd->tocent[i].flags |= CDIO_TRACK_FLAG_COPY_PERMITTED;
             } else if (0 == strcmp ("4CH", psz_field)) {
-              if (cd) cd->tocent[i].flags |= FOUR_CHANNEL_AUDIO;
+              if (cd)
+                cd->tocent[i].flags |= CDIO_TRACK_FLAG_FOUR_CHANNEL_AUDIO;
             } else if (0 == strcmp ("SCMS", psz_field)) {
-              if (cd) cd->tocent[i].flags |= SCMS;
+              if (cd) cd->tocent[i].flags |= CDIO_TRACK_FLAG_SCMS;
             } else {
               goto format_error;
             }

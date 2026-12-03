@@ -350,22 +350,22 @@ parse_nrg (_img_private_t *p_env, const char *psz_nrg_name,
 		return false;
 	      }
 
-	      if ( COPY_PERMITTED & cdte_ctrl ) {
-		if (p_env) p_env->tocent[i].flags |= COPY_PERMITTED;
+	      if ( CDIO_TRACK_FLAG_COPY_PERMITTED & cdte_ctrl ) {
+		if (p_env) p_env->tocent[i].flags |= CDIO_TRACK_FLAG_COPY_PERMITTED;
 	      } else {
-		if (p_env) p_env->tocent[i].flags &= ~COPY_PERMITTED;
+		if (p_env) p_env->tocent[i].flags &= ~CDIO_TRACK_FLAG_COPY_PERMITTED;
 	      }
 
-	      if ( PRE_EMPHASIS & cdte_ctrl ) {
-		if (p_env) p_env->tocent[i].flags |= PRE_EMPHASIS;
+	      if ( CDIO_TRACK_FLAG_PRE_EMPHASIS & cdte_ctrl ) {
+		if (p_env) p_env->tocent[i].flags |= CDIO_TRACK_FLAG_PRE_EMPHASIS;
 	      } else {
-		if (p_env) p_env->tocent[i].flags &= ~PRE_EMPHASIS;
+		if (p_env) p_env->tocent[i].flags &= ~CDIO_TRACK_FLAG_PRE_EMPHASIS;
 	      }
 
-	      if ( FOUR_CHANNEL_AUDIO & cdte_ctrl ) {
-		if (p_env) p_env->tocent[i].flags |= FOUR_CHANNEL_AUDIO;
+	      if ( CDIO_TRACK_FLAG_FOUR_CHANNEL_AUDIO & cdte_ctrl ) {
+		if (p_env) p_env->tocent[i].flags |= CDIO_TRACK_FLAG_FOUR_CHANNEL_AUDIO;
 	      } else {
-		if (p_env) p_env->tocent[i].flags &= ~FOUR_CHANNEL_AUDIO;
+		if (p_env) p_env->tocent[i].flags &= ~CDIO_TRACK_FLAG_FOUR_CHANNEL_AUDIO;
 	      }
 
 	      if (_entries[idx].track != _entries[idx + 1].track) {
@@ -445,22 +445,22 @@ parse_nrg (_img_private_t *p_env, const char *psz_nrg_name,
 		return false;
 	      }
 
-	      if ( COPY_PERMITTED & cdte_ctrl ) {
-		if (p_env) p_env->tocent[i].flags |= COPY_PERMITTED;
+	      if ( CDIO_TRACK_FLAG_COPY_PERMITTED & cdte_ctrl ) {
+		if (p_env) p_env->tocent[i].flags |= CDIO_TRACK_FLAG_COPY_PERMITTED;
 	      } else {
-		if (p_env) p_env->tocent[i].flags &= ~COPY_PERMITTED;
+		if (p_env) p_env->tocent[i].flags &= ~CDIO_TRACK_FLAG_COPY_PERMITTED;
 	      }
 
-	      if ( PRE_EMPHASIS & cdte_ctrl ) {
-		if (p_env) p_env->tocent[i].flags |= PRE_EMPHASIS;
+	      if ( CDIO_TRACK_FLAG_PRE_EMPHASIS & cdte_ctrl ) {
+		if (p_env) p_env->tocent[i].flags |= CDIO_TRACK_FLAG_PRE_EMPHASIS;
 	      } else {
-		if (p_env) p_env->tocent[i].flags &= ~PRE_EMPHASIS;
+		if (p_env) p_env->tocent[i].flags &= ~CDIO_TRACK_FLAG_PRE_EMPHASIS;
 	      }
 
-	      if ( FOUR_CHANNEL_AUDIO & cdte_ctrl ) {
-		if (p_env) p_env->tocent[i].flags |= FOUR_CHANNEL_AUDIO;
+	      if ( CDIO_TRACK_FLAG_FOUR_CHANNEL_AUDIO & cdte_ctrl ) {
+		if (p_env) p_env->tocent[i].flags |= CDIO_TRACK_FLAG_FOUR_CHANNEL_AUDIO;
 	      } else {
-		if (p_env) p_env->tocent[i].flags &= ~FOUR_CHANNEL_AUDIO;
+		if (p_env) p_env->tocent[i].flags &= ~CDIO_TRACK_FLAG_FOUR_CHANNEL_AUDIO;
 	      }
 
 	      /* extractnrg.pl has cdte_format for LBA's 0, and

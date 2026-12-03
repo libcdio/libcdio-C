@@ -78,6 +78,12 @@
 
       /** track flags
        * Q Sub-channel Control Field (4.2.3.3)
+       *
+       * @deprecated Use #cdio_track_flag (cdio/types.h): its
+       * CDIO_TRACK_FLAG_* names have the same values.  libcdio no longer
+       * uses flag_t, which is kept for programs that do; its names, such
+       * as NONE and DATA, have no prefix and can clash with a program's
+       * own.
        */
       typedef enum {
         NONE =                  0x00,   /* no flags set */

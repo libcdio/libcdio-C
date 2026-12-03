@@ -262,7 +262,7 @@ get_track_channels_image(const void *p_user_data, track_t i_track)
   const track_info_t *p_tocent = get_tocent_image(p_user_data, i_track);
 
   if (!p_tocent) return -1;
-  return ( p_tocent->flags & FOUR_CHANNEL_AUDIO ) ? 4 : 2;
+  return ( p_tocent->flags & CDIO_TRACK_FLAG_FOUR_CHANNEL_AUDIO ) ? 4 : 2;
 }
 
 /** Return 1 if copy is permitted on the track, 0 if not, or -1 for error.
@@ -274,7 +274,7 @@ get_track_copy_permit_image(void *p_user_data, track_t i_track)
   const track_info_t *p_tocent = get_tocent_image(p_user_data, i_track);
 
   if (!p_tocent) return CDIO_TRACK_FLAG_ERROR;
-  return ( p_tocent->flags & COPY_PERMITTED )
+  return ( p_tocent->flags & CDIO_TRACK_FLAG_COPY_PERMITTED )
     ? CDIO_TRACK_FLAG_TRUE : CDIO_TRACK_FLAG_FALSE;
 }
 
@@ -289,7 +289,7 @@ get_track_preemphasis_image(const void *p_user_data, track_t i_track)
   const track_info_t *p_tocent = get_tocent_image(p_user_data, i_track);
 
   if (!p_tocent) return CDIO_TRACK_FLAG_ERROR;
-  return ( p_tocent->flags & PRE_EMPHASIS )
+  return ( p_tocent->flags & CDIO_TRACK_FLAG_PRE_EMPHASIS )
     ? CDIO_TRACK_FLAG_TRUE : CDIO_TRACK_FLAG_FALSE;
 }
 

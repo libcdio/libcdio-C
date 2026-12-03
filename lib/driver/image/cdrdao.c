@@ -740,11 +740,11 @@ parse_tocfile (_img_private_t *cd, const char *psz_cue_name)
 	if (NULL != (psz_field = strtok_r(NULL, " \t\n\r", &saveptr))) {
 	  if (0 == strcmp ("COPY", psz_field)) {
 	    if (NULL != cd)
-	      cd->tocent[i_track].flags &= ~COPY_PERMITTED;
+	      cd->tocent[i_track].flags &= ~CDIO_TRACK_FLAG_COPY_PERMITTED;
 
 	  } else if (0 == strcmp ("PRE_EMPHASIS", psz_field))
 	    if (NULL != cd) {
-	      cd->tocent[i_track].flags &= ~PRE_EMPHASIS;
+	      cd->tocent[i_track].flags &= ~CDIO_TRACK_FLAG_PRE_EMPHASIS;
 	    }
 	} else {
 	  goto format_error;
@@ -754,18 +754,18 @@ parse_tocfile (_img_private_t *cd, const char *psz_cue_name)
 	}
       } else if (0 == strcmp ("COPY", psz_keyword)) {
 	if (NULL != cd && i_track >= 0)
-	  cd->tocent[i_track].flags |= COPY_PERMITTED;
+	  cd->tocent[i_track].flags |= CDIO_TRACK_FLAG_COPY_PERMITTED;
       } else if (0 == strcmp ("PRE_EMPHASIS", psz_keyword)) {
 	if (NULL != cd && i_track >= 0)
-	  cd->tocent[i_track].flags |= PRE_EMPHASIS;
+	  cd->tocent[i_track].flags |= CDIO_TRACK_FLAG_PRE_EMPHASIS;
 	/* TWO_CHANNEL_AUDIO */
       } else if (0 == strcmp ("TWO_CHANNEL_AUDIO", psz_keyword)) {
 	if (NULL != cd && i_track >= 0)
-	  cd->tocent[i_track].flags &= ~FOUR_CHANNEL_AUDIO;
+	  cd->tocent[i_track].flags &= ~CDIO_TRACK_FLAG_FOUR_CHANNEL_AUDIO;
 	/* FOUR_CHANNEL_AUDIO */
       } else if (0 == strcmp ("FOUR_CHANNEL_AUDIO", psz_keyword)) {
 	if (NULL != cd && i_track >= 0)
-	  cd->tocent[i_track].flags |= FOUR_CHANNEL_AUDIO;
+	  cd->tocent[i_track].flags |= CDIO_TRACK_FLAG_FOUR_CHANNEL_AUDIO;
 
 	/* ISRC "CCOOOYYSSSSS" */
       } else if (0 == strcmp ("ISRC", psz_keyword)) {
