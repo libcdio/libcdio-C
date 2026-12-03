@@ -450,7 +450,7 @@ run_mmc_cmd_solaris(void *p_user_data, unsigned int i_timeout_ms,
    can be read in one go, e.g. 25 blocks.
 */
 
-static int
+static driver_return_code_t
 _read_audio_sectors_solaris (void *p_user_data, void *data, lsn_t i_lsn,
                              unsigned int i_blocks)
 {

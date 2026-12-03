@@ -168,7 +168,7 @@ str_to_access_mode_netbsd(const char *psz_access_mode)
   }
 }
 
-static int
+static driver_return_code_t
 read_audio_sectors_netbsd(void *user_data, void *data, lsn_t lsn,
                           unsigned int nblocks)
 {
@@ -240,7 +240,7 @@ _read_mode1_sectors_netbsd (void *p_user_data, void *p_data, lsn_t lsn,
   return DRIVER_OP_SUCCESS;
 }
 
-static int
+static driver_return_code_t
 read_mode2_sector_netbsd(void *user_data, void *data, lsn_t lsn,
                          bool mode2_form2)
 {
@@ -283,7 +283,7 @@ read_mode2_sector_netbsd(void *user_data, void *data, lsn_t lsn,
         return 0;
 }
 
-static int
+static driver_return_code_t
 read_mode2_sectors_netbsd(void *user_data, void *data, lsn_t lsn,
                           bool mode2_form2, unsigned int nblocks)
 {
@@ -302,7 +302,7 @@ read_mode2_sectors_netbsd(void *user_data, void *data, lsn_t lsn,
         return 0;
 }
 
-static int
+static driver_return_code_t
 set_arg_netbsd(void *p_user_data, const char key[], const char value[])
 {
   _img_private_t *p_env = p_user_data;
