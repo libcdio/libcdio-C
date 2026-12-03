@@ -437,16 +437,18 @@ mmc_audio_get_volume( CdIo_t *p_cdio, /*out*/ mmc_audio_volume_t *p_volume )
 }
 
 /**
-  Get the DVD type associated with cd object.
+  Read the DVD's physical format information for layer
+  s->physical.layer_num into s.
+  @return DRIVER_OP_SUCCESS, or why not.
 */
-discmode_t
+driver_return_code_t
 mmc_get_dvd_struct_physical_private ( void *p_env,
                                       mmc_run_cmd_fn_t run_mmc_cmd,
                                       cdio_dvd_struct_t *s)
 {
   mmc_cdb_t cdb = {{0, }};
   unsigned char buf[4 + 4 * 20], *base;
-  int i_status;
+  driver_return_code_t i_status;
   uint8_t layer_num = s->physical.layer_num;
 
   cdio_dvd_layer_t *layer;
@@ -466,8 +468,8 @@ mmc_get_dvd_struct_physical_private ( void *p_env,
 			      mmc_get_cmd_len(cdb.field[0]),
 			      &cdb, SCSI_MMC_DATA_READ,
 			      sizeof(buf), &buf);
-  if (0 != i_status)
-    return CDIO_DISC_MODE_ERROR;
+  if (DRIVER_OP_SUCCESS != i_status)
+    return i_status;
 
   base = &buf[4];
   layer = &s->physical.layer[layer_num];
@@ -491,7 +493,7 @@ mmc_get_dvd_struct_physical_private ( void *p_env,
   layer->end_sector_l0 = base[13] << 16 | base[14] << 8 | base[15];
   layer->bca = base[16] >> 7;
 
-  return (discmode_t) DRIVER_OP_SUCCESS;
+  return DRIVER_OP_SUCCESS;
 }
 
 /**
@@ -911,7 +913,7 @@ discmode_t
 mmc_get_dvd_struct_physical ( const CdIo_t *p_cdio, cdio_dvd_struct_t *s)
 {
   if ( ! p_cdio )  return -2;
-  return
+  return (discmode_t)
     mmc_get_dvd_struct_physical_private (p_cdio->env,
                                          p_cdio->op.run_mmc_cmd,
                                          s);

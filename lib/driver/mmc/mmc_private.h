@@ -118,9 +118,11 @@ int mmc_set_blocksize_mmc_private ( const void *p_env, const
 				    uint16_t i_blocksize );
 
 /**
-  Get the DVD type associated with cd object.
+  Read the DVD's physical format information for layer
+  s->physical.layer_num into s.
+  @return DRIVER_OP_SUCCESS, or why not.
 */
-discmode_t
+driver_return_code_t
 mmc_get_dvd_struct_physical_private ( void *p_env,
 				      mmc_run_cmd_fn_t run_mmc_cmd,
 				      cdio_dvd_struct_t *s );
