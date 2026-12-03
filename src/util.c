@@ -474,7 +474,8 @@ print_fs_attrs(iso9660_stat_t *p_statbuf, bool b_rock, bool b_xa,
 	       const char *psz_name_translated)
 {
   char date_str[30];
-  double total_size, m2f2_size;
+  double total_size;
+  uint64_t i_m2f2_size;
 
 #ifdef HAVE_ROCK
   if (yep == p_statbuf->rr.b3_rock && b_rock) {
@@ -500,10 +501,8 @@ print_fs_attrs(iso9660_stat_t *p_statbuf, bool b_rock, bool b_xa,
 	     (long unsigned int) p_statbuf->lsn );
 
     total_size = (double) p_statbuf->total_size;
-    if (uint16_from_be(p_statbuf->xa.attributes) & XA_ATTR_MODE2FORM2) {
-      m2f2_size = (double) CDIO_EXTENT_BLOCKS(p_statbuf->total_size)
-			   * M2F2_SECTOR_SIZE;
-      report ( stdout, "%9.f (%9.f)", m2f2_size, total_size );
+    if (iso9660_get_mode2form2_size(p_statbuf, &i_m2f2_size)) {
+      report ( stdout, "%9.f (%9.f)", (double) i_m2f2_size, total_size );
     } else
       report (stdout, "%9.f", total_size);
   } else {

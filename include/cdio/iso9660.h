@@ -983,6 +983,25 @@ iso9660_stat_t *iso9660_ifs_find_lsn_with_path(iso9660_t *p_iso,
 void iso9660_stat_free(iso9660_stat_t *p_stat);
 
 /**
+  Get the size of a file's data in Mode 2 Form 2 sectors.
+
+  A file recorded in Mode 2 Form 2 sectors (XA_ATTR_MODE2FORM2 in its
+  XA attributes), such as a Video CD's MPEG streams, holds
+  M2F2_SECTOR_SIZE (2324) bytes of data in each of its sectors, but its
+  directory record, and so total_size, counts ISO_BLOCKSIZE (2048).
+
+  @param p_stat the file's status, as iso9660_fs_stat() gives it.
+
+  @param p_size where the size in bytes goes if the file is in Mode 2
+  Form 2: CDIO_EXTENT_BLOCKS(total_size) * M2F2_SECTOR_SIZE.
+
+  @return true if the file is in Mode 2 Form 2, and *p_size is set;
+  false if it is not (its size is total_size) or an argument is NULL.
+ */
+bool iso9660_get_mode2form2_size(const iso9660_stat_t *p_stat,
+                                uint64_t *p_size);
+
+/**
   Return file status for psz_path. NULL is returned on error.
 
   @param p_cdio the CD object to read from
