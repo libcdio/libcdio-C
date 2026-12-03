@@ -2062,6 +2062,17 @@ iso9660_stat_free(iso9660_stat_t *p_stat)
   }
 }
 
+bool
+iso9660_get_mode2form2_size(const iso9660_stat_t *p_stat, uint64_t *p_size)
+{
+  if (!p_stat || !p_size || !p_stat->b_xa ||
+      !(uint16_from_be(p_stat->xa.attributes) & XA_ATTR_MODE2FORM2))
+    return false;
+  *p_size = (uint64_t) CDIO_EXTENT_BLOCKS(p_stat->total_size)
+    * M2F2_SECTOR_SIZE;
+  return true;
+}
+
 /**
   Free the passed CdioISOC9660FileList_t structure.
 */

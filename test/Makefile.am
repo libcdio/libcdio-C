@@ -26,7 +26,7 @@ SUBDIRS = data driver
 hack = check_sizeof testassert testgetdevices testischar \
        testisocd testisocd2 testisocd_joliet testiso9660 \
        testisorr testisorr_ce test_lib_driver_util testudf \
-       testudf_ad testudf_bad_fid testudf_efe testpregap
+       testudf_ad testudf_bad_fid testudf_efe testpregap testisom2f2
 
 DATA_DIR       = @abs_top_srcdir@/test/data
 
@@ -40,6 +40,7 @@ testiso9660_LDADD     = $(LIBISO9660_LIBS) $(LIBCDIO_LIBS) $(LTLIBICONV)
 
 testisocd_LDADD       = $(LIBISO9660_LIBS) $(LIBCDIO_LIBS) $(LTLIBICONV)
 testisocd2_LDADD      = $(LIBISO9660_LIBS) $(LIBCDIO_LIBS) $(LTLIBICONV)
+testisom2f2_LDADD     = $(LIBISO9660_LIBS) $(LIBCDIO_LIBS) $(LTLIBICONV)
 testisocd_joliet_LDADD= $(LIBISO9660_LIBS) $(LIBCDIO_LIBS) $(LTLIBICONV)
 testisorr_LDADD       = $(LIBISO9660_LIBS) $(LIBCDIO_LIBS) $(LTLIBICONV)
 testisorr_ce_SOURCES  = testisorr_ce.c $(top_srcdir)/lib/iso9660/rock.c

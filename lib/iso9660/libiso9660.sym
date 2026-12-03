@@ -29,6 +29,7 @@ iso9660_get_application_id
 iso9660_get_dir_len
 iso9660_get_dtime
 iso9660_get_ltime
+iso9660_get_mode2form2_size
 iso9660_get_posix_filemode
 iso9660_get_posix_filemode_from_rock
 iso9660_get_posix_filemode_from_xa
