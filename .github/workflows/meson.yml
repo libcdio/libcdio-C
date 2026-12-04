@@ -1,0 +1,99 @@
+name: Meson
+
+on: [push, pull_request]
+
+jobs:
+  unix:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
+
+    steps:
+    - uses: actions/checkout@v7
+
+    - name: Setup (Linux)
+      if: runner.os == 'Linux'
+      run: |
+        sudo apt-get update
+        sudo apt-get install -y meson ninja-build libncurses-dev help2man texinfo genisoimage
+
+    - name: Setup (macOS)
+      if: runner.os == 'macOS'
+      run: brew install meson ninja help2man texinfo
+
+    - name: Build
+      run: |
+        meson setup build
+        meson compile -C build
+
+    - name: Test
+      run: meson test -C build --print-errorlogs
+
+  msvc:
+    # Microsoft's compiler, configured the way libcdio.sln builds.
+    strategy:
+      fail-fast: false
+      matrix:
+        arch: [x64, x86]
+        buildtype: [debug, release]
+    runs-on: windows-latest
+
+    steps:
+    - uses: actions/checkout@v7
+
+    - uses: actions/setup-python@v6
+      with:
+        python-version: '3.x'
+
+    - name: Setup
+      run: pip install meson ninja
+
+    - uses: ilammy/msvc-dev-cmd@v1
+      with:
+        arch: ${{ matrix.arch }}
+
+    - name: Build
+      run: |
+        meson setup build --buildtype=${{ matrix.buildtype }}
+        # Keep going after errors so one run reports all of them.
+        meson compile -C build --ninja-args=-k0
+
+    - name: Test
+      run: meson test -C build --print-errorlogs
+
+  mingw:
+    # Meson with MinGW: GNU ld on Windows, which the MSVC jobs do not use.
+    strategy:
+      fail-fast: false
+      matrix:
+        sys: [mingw64, ucrt64]
+    runs-on: windows-latest
+    defaults:
+      run:
+        shell: msys2 {0}
+
+    steps:
+    - uses: actions/checkout@v7
+
+    - uses: msys2/setup-msys2@v2
+      with:
+        msystem: ${{ matrix.sys }}
+        update: true
+        # diffutils: the regression scripts skip themselves without diff.
+        install: diffutils
+        pacboy: >-
+          toolchain:p
+          meson:p
+          ninja:p
+          libiconv:p
+          ncurses:p
+
+    - name: Build
+      run: |
+        meson setup build
+        meson compile -C build
+
+    - name: Test
+      run: meson test -C build --print-errorlogs
