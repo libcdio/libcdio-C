@@ -144,13 +144,13 @@ hexdump (FILE *stream,  uint8_t * buffer, unsigned int len,
   fflush (stream);
 }
 
-/* Comparison function called by bearch() to find sub-option record. */
+/* Comparison function called by bsearch() to find sub-option record. */
 static int
 compare_subopts(const void *key1, const void *key2)
 {
-  subopt_entry_t *a = (subopt_entry_t *) key1;
-  subopt_entry_t *b = (subopt_entry_t *) key2;
-  return (strncmp(a->name, b->name, 30));
+  const char *a = key1;
+  const subopt_entry_t *b = key2;
+  return strncmp(a, b->name, sizeof(b->name));
 }
 
 /* Do processing of a --mode sub option.
