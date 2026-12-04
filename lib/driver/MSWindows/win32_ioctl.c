@@ -471,7 +471,7 @@ set_scsi_tuple_win32ioctl(_img_private_t *env)
   Return DRIVER_OP_SUCCESS if command completed successfully.
  */
 #ifdef USE_PASSTHROUGH_DIRECT
-int
+driver_return_code_t
 run_mmc_cmd_win32ioctl( void *p_user_data,
                         unsigned int u_timeout_ms,
                         unsigned int u_cdb, const mmc_cdb_t * p_cdb,
@@ -572,7 +572,7 @@ run_mmc_cmd_win32ioctl( void *p_user_data,
   return rc;
 }
 #else
-int
+driver_return_code_t
 run_mmc_cmd_win32ioctl( void *p_user_data,
                         unsigned int u_timeout_ms,
                         unsigned int u_cdb, const mmc_cdb_t * p_cdb,
@@ -1017,8 +1017,8 @@ read_fulltoc_win32mmc (_img_private_t *p_env)
   CDROM_TOC_FULL  cdrom_toc_full;
   int             i_status, i, j, i_entries;
   int             i_first_track = CDIO_CD_MAX_TRACKS + 1, i_last_track = 0;
-  uint8_t         session_format[256];
-  const TRACK_DATA_FULL *track_entry[CDIO_CD_MAX_TRACKS + 1];
+  uint8_t         session_format[256] = {0};
+  const TRACK_DATA_FULL *track_entry[CDIO_CD_MAX_TRACKS + 1] = {NULL};
   const TRACK_DATA_FULL *p_leadout = NULL;
 
   /* Operation code */
@@ -1055,8 +1055,6 @@ read_fulltoc_win32mmc (_img_private_t *p_env)
                          / sizeof(TRACK_DATA_FULL)))
     i_entries = sizeof(cdrom_toc_full.TrackData) / sizeof(TRACK_DATA_FULL);
 
-  memset(session_format, 0, sizeof(session_format));
-  memset(track_entry, 0, sizeof(track_entry));
   for (i = 0; i < i_entries; i++) {
     const TRACK_DATA_FULL *p_entry = &cdrom_toc_full.TrackData[i];
     const int i_point = p_entry->POINT;

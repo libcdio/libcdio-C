@@ -248,7 +248,7 @@ set_arg_freebsd (void *p_user_data, const char key[], const char value[])
 }
 
 /* Set CD-ROM drive speed */
-static int
+static driver_return_code_t
 set_speed_freebsd (void *p_user_data, int i_speed)
 {
   const _img_private_t *p_env = p_user_data;

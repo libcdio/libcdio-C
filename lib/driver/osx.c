@@ -418,7 +418,7 @@ init_osx(_img_private_t *p_env) {
 #if 1
 
 /* process a complete scsi command. */
-static int
+static driver_return_code_t
 run_mmc_cmd_osx( void *p_user_data,
                  unsigned int i_timeout_ms,
                  unsigned int i_cdb, const mmc_cdb_t *p_cdb,
@@ -557,7 +557,7 @@ run_mmc_cmd_osx( void *p_user_data,
 
   We return true if command completed successfully and false if not.
  */
-static int
+static driver_return_code_t
 run_mmc_cmd_osx( const void *p_user_data,
                  unsigned int i_timeout_ms,
                  unsigned int i_cdb, const mmc_cdb_t *p_cdb,
@@ -1065,7 +1065,7 @@ read_mode2_sectors_osx (void *p_user_data, void *p_data, lsn_t i_lsn,
    Reads a single audio sector from CD device into p_data starting from lsn.
    Returns 0 if no error.
  */
-static int
+static driver_return_code_t
 read_audio_sectors_osx (void *user_data, void *p_data, lsn_t lsn,
                              unsigned int i_blocks)
 {
@@ -1812,7 +1812,7 @@ get_track_green_osx(void *p_user_data, track_t i_track)
 }
 
 /* Set CD-ROM drive speed */
-static int
+static driver_return_code_t
 set_speed_osx (void *p_user_data, int i_speed)
 {
   const _img_private_t *p_env = p_user_data;

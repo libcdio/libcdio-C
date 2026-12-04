@@ -67,7 +67,7 @@ typedef struct {
   int            sec_count;     /**< Number of sectors in this track. Does not
                                      include pregap */
   int            num_indices;
-  flag_t         flags;         /**< "[NO] COPY", "4CH", "[NO] PREMPAHSIS" */
+  cdio_track_flag flags;        /**< "[NO] COPY", "4CH", "[NO] PREMPAHSIS" */
   char          *isrc;          /**< IRSC Code (5.22.4) exactly 12 bytes */
   char          *filename;
   CdioDataSource_t *data_source;

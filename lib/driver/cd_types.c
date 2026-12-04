@@ -260,7 +260,7 @@ cdio_guess_cd_type(const CdIo_t *p_cdio, int start_session, track_t i_track,
   /* We have something that smells of a filesystem. */
   if (_cdio_is_it(INDEX_CD_I) && _cdio_is_it(INDEX_CD_RTOS)
       && !_cdio_is_it(INDEX_BRIDGE) && !_cdio_is_it(INDEX_XA)) {
-    return (CDIO_FS_INTERACTIVE | CDIO_FS_ANAL_ISO9660_ANY);
+    return ((cdio_fs_anal_t) CDIO_FS_INTERACTIVE | CDIO_FS_ANAL_ISO9660_ANY);
   } else {
     /* read sector 0 ONLY, when NO greenbook CD-I !!!! */
 
@@ -271,11 +271,12 @@ cdio_guess_cd_type(const CdIo_t *p_cdio, int start_session, track_t i_track,
       ret |= CDIO_FS_HIGH_SIERRA;
     else if (_cdio_is_it(INDEX_ISOFS)) {
       if (_cdio_is_it(INDEX_CD_RTOS) && _cdio_is_it(INDEX_BRIDGE))
-	ret = (CDIO_FS_ISO_9660_INTERACTIVE | CDIO_FS_ANAL_ISO9660_ANY);
+	ret = ((cdio_fs_anal_t) CDIO_FS_ISO_9660_INTERACTIVE
+	       | CDIO_FS_ANAL_ISO9660_ANY);
       else if (_cdio_is_hfs())
 	ret = CDIO_FS_ISO_HFS;
       else
-	ret = (CDIO_FS_ISO_9660 | CDIO_FS_ANAL_ISO9660_ANY);
+	ret = ((cdio_fs_anal_t) CDIO_FS_ISO_9660 | CDIO_FS_ANAL_ISO9660_ANY);
       iso_analysis->isofs_size = _cdio_get_iso9660_fs_sec_count();
       strncpy(iso_analysis->iso_label, buffer[0]+40,33);
       iso_analysis->iso_label[32] = '\0';
@@ -337,7 +338,7 @@ cdio_guess_cd_type(const CdIo_t *p_cdio, int start_session, track_t i_track,
     }
     else if (_cdio_is_hfs())          ret |= CDIO_FS_HFS;
     else if (sector0_read_ok && _cdio_is_it(INDEX_EXT2))
-      ret |= (CDIO_FS_EXT2 | CDIO_FS_ANAL_ISO9660_ANY);
+      ret |= ((cdio_fs_anal_t) CDIO_FS_EXT2 | CDIO_FS_ANAL_ISO9660_ANY);
     else if (_cdio_is_3do())          ret |= CDIO_FS_3DO;
     else {
       if ( _cdio_read_block(p_cdio, UFS_SUPERBLOCK_SECTOR, start_session, 2,
