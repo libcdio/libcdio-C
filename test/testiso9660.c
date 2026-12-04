@@ -222,6 +222,18 @@ main (int argc, const char *argv[])
   int achars[] = {'!', '"', '%', '&', '(', ')', '*', '+', ',', '-', '.',
                   '/', '?', '<', '=', '>'};
 
+  /* The high byte must be shifted as an unsigned value. */
+  {
+    static const uint8_t bytes[8] = { 0x78, 0x56, 0x34, 0xff,
+                                      0xff, 0x34, 0x56, 0x78 };
+    uint64_t encoded;
+    memcpy(&encoded, bytes, sizeof(encoded));
+    if (from_733(encoded) != UINT32_C(0xff345678)) {
+      printf("Failed from_733 high-byte test\n");
+      return 1;
+    }
+  }
+
   /*********************************************
    * Test ACHAR and DCHAR
    *********************************************/
