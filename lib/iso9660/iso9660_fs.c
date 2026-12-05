@@ -1441,8 +1441,35 @@ iso9660_fs_stat (CdIo_t *p_cdio, const char psz_path[])
 
 typedef iso9660_stat_t * (stat_root_t) (void *p_image);
 typedef iso9660_stat_t * (stat_traverse_t)
-	(const void *p_image, const iso9660_stat_t *_root, char **splitpath,
+	(void *p_image, const iso9660_stat_t *_root, char **splitpath,
 	 unsigned int depth);
+
+/* Match the generic stat callbacks without casting function pointers. */
+static iso9660_stat_t *
+_fs_stat_root_cb (void *p_image)
+{
+  return _fs_stat_root(p_image);
+}
+
+static iso9660_stat_t *
+_ifs_stat_root_cb (void *p_image)
+{
+  return _ifs_stat_root(p_image);
+}
+
+static iso9660_stat_t *
+_fs_stat_traverse_cb (void *p_image, const iso9660_stat_t *root,
+                     char **splitpath, unsigned int depth)
+{
+  return _fs_stat_traverse(p_image, root, splitpath, depth);
+}
+
+static iso9660_stat_t *
+_fs_iso_stat_traverse_cb (void *p_image, const iso9660_stat_t *root,
+                         char **splitpath, unsigned int depth)
+{
+  return _fs_iso_stat_traverse(p_image, root, splitpath, depth);
+}
 
 /**
   Get file status for psz_path into stat. NULL is returned on error.
@@ -1489,8 +1516,8 @@ fs_stat_translate (void *p_image, stat_root_t stat_root,
 iso9660_stat_t *
 iso9660_fs_stat_translate (CdIo_t *p_cdio, const char psz_path[])
 {
-  return fs_stat_translate(p_cdio, (stat_root_t *) _fs_stat_root,
-			   (stat_traverse_t *) _fs_stat_traverse,
+  return fs_stat_translate(p_cdio, _fs_stat_root_cb,
+			   _fs_stat_traverse_cb,
 			   psz_path);
 }
 
@@ -1507,8 +1534,8 @@ iso9660_fs_stat_translate (CdIo_t *p_cdio, const char psz_path[])
 iso9660_stat_t *
 iso9660_ifs_stat_translate (iso9660_t *p_iso, const char psz_path[])
 {
-  return fs_stat_translate(p_iso, (stat_root_t *) _ifs_stat_root,
-			   (stat_traverse_t *) _fs_iso_stat_traverse,
+  return fs_stat_translate(p_iso, _ifs_stat_root_cb,
+			   _fs_iso_stat_traverse_cb,
 			   psz_path);
 }
 
@@ -1640,6 +1667,13 @@ iso9660_fs_readdir (CdIo_t *p_cdio, const char psz_path[])
   return retval;
 }
 
+/* Match the generic list destructor's function type. */
+static void
+iso9660_stat_free_cb (void *p_stat)
+{
+  iso9660_stat_free(p_stat);
+}
+
 /**
   Read psz_path (a directory) and return a list of iso9660_stat_t
   of the files inside that. The caller must free the returned result.
@@ -1738,7 +1772,7 @@ iso9660_ifs_readdir (iso9660_t *p_iso, const char psz_path[])
   iso9660_stat_free(p_stat);
 
   if (offset != dirbuf_len) {
-    _cdio_list_free (retval, true, (CdioDataFree_t) iso9660_stat_free);
+    _cdio_list_free (retval, true, iso9660_stat_free_cb);
     return NULL;
   }
 
@@ -1747,6 +1781,19 @@ iso9660_ifs_readdir (iso9660_t *p_iso, const char psz_path[])
 
 typedef CdioISO9660FileList_t * (iso9660_readdir_t)
   (void *p_image,  const char * psz_path);
+
+/* Adapt the typed public functions to the generic traversal callback. */
+static CdioISO9660FileList_t *
+iso9660_fs_readdir_cb (void *p_image, const char *psz_path)
+{
+  return iso9660_fs_readdir(p_image, psz_path);
+}
+
+static CdioISO9660FileList_t *
+iso9660_ifs_readdir_cb (void *p_image, const char *psz_path)
+{
+  return iso9660_ifs_readdir(p_image, psz_path);
+}
 
 CdioISO9660FileList_t *
 iso9660_filelist_new(void) {
@@ -1909,7 +1956,7 @@ iso9660_fs_find_lsn(CdIo_t *p_cdio, lsn_t i_lsn)
   char *psz_full_filename = NULL;
   iso9660_stat_t * p_statbuf;
   p_statbuf = find_lsn_recurse_top (p_cdio,
-					(iso9660_readdir_t *) iso9660_fs_readdir,
+					iso9660_fs_readdir_cb,
 					"/", i_lsn, &psz_full_filename);
   if (psz_full_filename != NULL)
     free(psz_full_filename);
@@ -1942,7 +1989,7 @@ iso9660_fs_find_lsn_with_path(CdIo_t *p_cdio, lsn_t i_lsn,
 			      /*out*/ char **ppsz_full_filename)
 {
   return find_lsn_recurse_top (p_cdio,
-				       (iso9660_readdir_t *) iso9660_fs_readdir,
+				       iso9660_fs_readdir_cb,
 				       "/", i_lsn, ppsz_full_filename);
 }
 
@@ -1963,7 +2010,7 @@ iso9660_ifs_find_lsn(iso9660_t *p_iso, lsn_t i_lsn)
   char *psz_full_filename = NULL;
   iso9660_stat_t *ret  =
     find_lsn_recurse_top (p_iso,
-				  (iso9660_readdir_t *) iso9660_ifs_readdir,
+				  iso9660_ifs_readdir_cb,
 				  "/", i_lsn, &psz_full_filename);
   if (psz_full_filename != NULL)
     free(psz_full_filename);
@@ -1989,11 +2036,11 @@ _iso9660_dd_find_lsn(void* p_image, lsn_t i_lsn)
   switch(p_header->u_type) {
   case CDIO_HEADER_TYPE_ISO:
     size = sizeof(iso9660_t);
-    f_readdir = (iso9660_readdir_t*)iso9660_ifs_readdir;
+    f_readdir = iso9660_ifs_readdir_cb;
     break;
   case CDIO_HEADER_TYPE_CDIO:
     size = sizeof(CdIo_t);
-    f_readdir = (iso9660_readdir_t*)iso9660_fs_readdir;
+    f_readdir = iso9660_fs_readdir_cb;
     break;
   default:
     cdio_assert(false);
@@ -2041,7 +2088,7 @@ iso9660_ifs_find_lsn_with_path(iso9660_t *p_iso, lsn_t i_lsn,
 			       /*out*/ char **ppsz_full_filename)
 {
   return find_lsn_recurse_top (p_iso,
-				       (iso9660_readdir_t *) iso9660_ifs_readdir,
+				       iso9660_ifs_readdir_cb,
 				       "/", i_lsn, ppsz_full_filename);
 }
 
@@ -2078,7 +2125,7 @@ iso9660_get_mode2form2_size(const iso9660_stat_t *p_stat, uint64_t *p_size)
 */
 void
 iso9660_filelist_free(CdioISO9660FileList_t *p_filelist) {
-  _cdio_list_free(p_filelist, true, (CdioDataFree_t) iso9660_stat_free);
+  _cdio_list_free(p_filelist, true, iso9660_stat_free_cb);
 }
 
 /**
