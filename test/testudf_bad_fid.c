@@ -68,6 +68,7 @@ int main(void) {
   udf_fileid_desc_t *fid = (udf_fileid_desc_t *)image;
   udf_t udf = {0};
   udf_dirent_t root = {0};
+  static char root_name[] = "/"; /* psz_name isn't const */
   udf_short_ad_t *ad;
   const char *path = "libcdio-udf-bad-fid-XXXXXX";
   char temp_path[64 + L_tmpnam];
@@ -124,7 +125,7 @@ int main(void) {
     goto out;
 
   root.p_udf = &udf;
-  root.psz_name = "/";
+  root.psz_name = root_name;
   root.b_dir = true;
   root.fe.info_len = uint64_to_le(UDF_BLOCKSIZE);
   root.fe.u_alloc_descs = uint32_to_le(sizeof(*ad));
