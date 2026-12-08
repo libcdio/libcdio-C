@@ -659,15 +659,29 @@ enum multiextent_change {
      it. The file is read, as "M". */
   MULTIEXTENT_NAME_LENGTH,
   /* The last extent's size set to 0. The file is refused. */
-  MULTIEXTENT_EMPTY_LAST
+  MULTIEXTENT_EMPTY_LAST,
+  /* As MULTIEXTENT_NAME_LENGTH, read with Rock Ridge: the last extent's
+     Rock Ridge name, "multi_extent_file", doesn't fit in the buffer of
+     the first one's name, which is reallocated. */
+  MULTIEXTENT_NAME_LENGTH_RR,
+  /* multi_extent_8k_joliet.iso, the second extent's Joliet name starting
+     with a lone UTF-16 surrogate, which UCS-2 has no character for. The
+     file is refused. */
+  MULTIEXTENT_JOLIET_BAD_NAME
 };
 
 static int
 check_multiextent(enum multiextent_change change)
 {
-  static const char name[] = "MULTI_EXTENT_FILE.;1";
-  const size_t name_len = sizeof(name) - 1;
-  const char *source_name = DATA_DIR "/multi_extent_8k.iso";
+  static const char iso_name[] = "MULTI_EXTENT_FILE.;1";
+  static const char rr_name[] = "multi_extent_file";
+  /* Joliet's name, in UCS-2, big-endian */
+  char joliet_name[2 * (sizeof(rr_name) - 1)];
+  const bool joliet = change == MULTIEXTENT_JOLIET_BAD_NAME;
+  const char *name = joliet ? joliet_name : iso_name;
+  const size_t name_len = joliet ? sizeof(joliet_name) : sizeof(iso_name) - 1;
+  const char *source_name = joliet ? DATA_DIR "/multi_extent_8k_joliet.iso"
+    : DATA_DIR "/multi_extent_8k.iso";
   char psz_tmp[64 + L_tmpnam];
   FILE *source = NULL;
   FILE *temp = NULL;
@@ -681,6 +695,10 @@ check_multiextent(enum multiextent_change change)
   int created = 0;
   int result = 1;
 
+  for (i = 0; i < (long) sizeof(rr_name) - 1; i++) {
+    joliet_name[2 * i] = 0;
+    joliet_name[2 * i + 1] = rr_name[i];
+  }
   source = fopen(source_name, "rb");
   if (!source || fseek(source, 0, SEEK_END) || (size = ftell(source)) <= 0
       || fseek(source, 0, SEEK_SET))
@@ -693,11 +711,16 @@ check_multiextent(enum multiextent_change change)
   for (i = 33; i + (long) name_len <= size; i++) {
     if (image[i - 1] != name_len || memcmp(image + i, name, name_len))
       continue;
-    if (change == MULTIEXTENT_NAME_LENGTH) {
+    if (change == MULTIEXTENT_NAME_LENGTH
+        || change == MULTIEXTENT_NAME_LENGTH_RR) {
       if (records == 0)
         image[i - 1] = 1;
       else
         image[i + 1] = 0;
+    }
+    if (joliet && records == 1) {
+      image[i] = 0xD8;
+      image[i + 1] = 0;
     }
     records++;
     last = i - 33;
@@ -722,8 +745,11 @@ check_multiextent(enum multiextent_change change)
   }
   temp = NULL;
 
-  /* Without Rock Ridge, so the ISO 9660 names are used */
-  p_iso = iso9660_open_ext(psz_tmp, ISO_EXTENSION_NONE);
+  /* Without Rock Ridge, so the ISO 9660 names are used, unless asked */
+  p_iso = iso9660_open_ext(psz_tmp, change == MULTIEXTENT_NAME_LENGTH_RR
+                           ? ISO_EXTENSION_ROCK_RIDGE
+                           : joliet ? ISO_EXTENSION_JOLIET_LEVEL3
+                           : ISO_EXTENSION_NONE);
   if (!p_iso)
     goto out;
   entries = iso9660_ifs_readdir(p_iso, "/");
@@ -736,18 +762,27 @@ check_multiextent(enum multiextent_change change)
         && 0 == strcmp(p_stat->filename, "M")
         && p_stat->total_size == 6 * 8192 + 5153)
       found = 1;
+    if (change == MULTIEXTENT_NAME_LENGTH_RR
+        && 0 == strcmp(p_stat->filename, rr_name)
+        && p_stat->total_size == 6 * 8192 + 5153)
+      found = 1;
     if (change == MULTIEXTENT_EMPTY_LAST
-        && 0 == strncmp(p_stat->filename, "MULTI_EXTENT_FILE", 17))
+        && 0 == strcmp(p_stat->filename, iso_name))
+      found = 1;
+    if (change == MULTIEXTENT_JOLIET_BAD_NAME
+        && 0 == strcmp(p_stat->filename, rr_name))
       found = 1;
   }
-  if (change == MULTIEXTENT_NAME_LENGTH) {
+  if (change == MULTIEXTENT_NAME_LENGTH
+      || change == MULTIEXTENT_NAME_LENGTH_RR) {
     result = !found;
     if (result)
       fprintf(stderr, "Multi-extent file not found in %s\n", source_name);
   } else {
     result = found;
     if (result)
-      fprintf(stderr, "Multi-extent file with an empty extent read\n");
+      fprintf(stderr, "Multi-extent file read: %s\n",
+              joliet ? "a Joliet name not UCS-2" : "an empty extent");
   }
 
 out:
@@ -868,6 +903,18 @@ main(int argc, const char *argv[])
     fprintf(stderr, "Read a multi-extent file with an empty extent\n");
     return 14;
   }
+
+  if (check_multiextent(MULTIEXTENT_NAME_LENGTH_RR) != 0) {
+    fprintf(stderr, "Mishandled a multi-extent file's Rock Ridge name\n");
+    return 15;
+  }
+
+#ifdef HAVE_JOLIET
+  if (check_multiextent(MULTIEXTENT_JOLIET_BAD_NAME) != 0) {
+    fprintf(stderr, "Read a multi-extent file with a bad Joliet name\n");
+    return 16;
+  }
+#endif
 
   return 0;
 }
