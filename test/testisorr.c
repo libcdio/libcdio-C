@@ -650,13 +650,20 @@ out:
   return ret;
 }
 
-/* Copy multi_extent_8k.iso with the name of the file's first extent cut
-   to "M" and a NUL after the "M" in the name of every following extent.
-   The names still compare equal as C strings, but the following records'
-   raw names are longer than the buffer allocated for the first one, so
-   they must not be copied into it. */
+/* Changes to multi_extent_8k.iso, whose one file has seven extents */
+enum multiextent_change {
+  /* The name of the first extent cut to "M", and a NUL after the "M" in
+     the name of every following one. The names still compare equal as C
+     strings, but the following records' raw names are longer than the
+     buffer allocated for the first one, so they must not be copied into
+     it. The file is read, as "M". */
+  MULTIEXTENT_NAME_LENGTH,
+  /* The last extent's size set to 0. The file is refused. */
+  MULTIEXTENT_EMPTY_LAST
+};
+
 static int
-check_multiextent_name_length(void)
+check_multiextent(enum multiextent_change change)
 {
   static const char name[] = "MULTI_EXTENT_FILE.;1";
   const size_t name_len = sizeof(name) - 1;
@@ -668,8 +675,9 @@ check_multiextent_name_length(void)
   CdioISO9660FileList_t *entries = NULL;
   CdioListNode_t *entry;
   uint8_t *image = NULL;
-  long size = 0, i;
+  long size = 0, i, last = 0;
   unsigned int records = 0;
+  int found = 0;
   int created = 0;
   int result = 1;
 
@@ -685,15 +693,22 @@ check_multiextent_name_length(void)
   for (i = 33; i + (long) name_len <= size; i++) {
     if (image[i - 1] != name_len || memcmp(image + i, name, name_len))
       continue;
-    if (records++ == 0)
-      image[i - 1] = 1;
-    else
-      image[i + 1] = 0;
+    if (change == MULTIEXTENT_NAME_LENGTH) {
+      if (records == 0)
+        image[i - 1] = 1;
+      else
+        image[i + 1] = 0;
+    }
+    records++;
+    last = i - 33;
   }
   if (records < 2) {
     fprintf(stderr, "No multi-extent file in %s\n", source_name);
     goto out;
   }
+  /* The data length, both-endian, 10 bytes into the record */
+  if (change == MULTIEXTENT_EMPTY_LAST)
+    memset(image + last + 10, 0, 8);
 
   temp = open_temp(psz_tmp, "libcdio-multiextent-XXXXXX");
   if (!temp)
@@ -717,12 +732,23 @@ check_multiextent_name_length(void)
   _CDIO_LIST_FOREACH(entry, entries) {
     iso9660_stat_t *p_stat = _cdio_list_node_data(entry);
 
-    if (0 == strcmp(p_stat->filename, "M")
+    if (change == MULTIEXTENT_NAME_LENGTH
+        && 0 == strcmp(p_stat->filename, "M")
         && p_stat->total_size == 6 * 8192 + 5153)
-      result = 0;
+      found = 1;
+    if (change == MULTIEXTENT_EMPTY_LAST
+        && 0 == strncmp(p_stat->filename, "MULTI_EXTENT_FILE", 17))
+      found = 1;
   }
-  if (result)
-    fprintf(stderr, "Multi-extent file not found in %s\n", source_name);
+  if (change == MULTIEXTENT_NAME_LENGTH) {
+    result = !found;
+    if (result)
+      fprintf(stderr, "Multi-extent file not found in %s\n", source_name);
+  } else {
+    result = found;
+    if (result)
+      fprintf(stderr, "Multi-extent file with an empty extent read\n");
+  }
 
 out:
   if (entries)
@@ -833,9 +859,14 @@ main(int argc, const char *argv[])
     return 12;
   }
 
-  if (check_multiextent_name_length() != 0) {
+  if (check_multiextent(MULTIEXTENT_NAME_LENGTH) != 0) {
     fprintf(stderr, "Mishandled multi-extent names of different lengths\n");
     return 13;
+  }
+
+  if (check_multiextent(MULTIEXTENT_EMPTY_LAST) != 0) {
+    fprintf(stderr, "Read a multi-extent file with an empty extent\n");
+    return 14;
   }
 
   return 0;

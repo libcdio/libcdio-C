@@ -947,6 +947,11 @@ _iso9660_dir_to_statbuf (iso9660_dir_t *p_iso9660_dir,
       cdio_warn("Non-contiguous data extents with '%s'", p_stat->filename);
       goto fail;
     }
+    /* Only the first extent may be empty. Throw error. */
+    if (from_733(p_iso9660_dir->size) == 0) {
+      cdio_warn("Empty data extent in '%s'", p_stat->filename);
+      goto fail;
+    }
     /* Extent name is different. Throw error. */
     if (!_iso9660_recname_to_cstring(&p_iso9660_dir->filename.str[1], i_fname,
 				     &p_psz_out, NULL, u_joliet_level)) {
