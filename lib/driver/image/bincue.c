@@ -1046,8 +1046,7 @@ parse_cuefile (_img_private_t *cd, const char *psz_cue_name)
               this_track->track_format= TRACK_FORMAT_XA;
               this_track->track_green = true;
               this_track->mode        = MODE2;
-              this_track->datastart   = CDIO_CD_SYNC_SIZE
-                + CDIO_CD_HEADER_SIZE;
+              this_track->datastart   = 0;
               this_track->datasize    = M2RAW_SECTOR_SIZE;
               this_track->endsize     = 0;
               switch(cd->disc_mode) {
@@ -1125,8 +1124,7 @@ parse_cuefile (_img_private_t *cd, const char *psz_cue_name)
               this_track->track_format= TRACK_FORMAT_XA;
               this_track->track_green = true;
               this_track->mode        = MODE2_FORM_MIX;
-              this_track->datastart   = CDIO_CD_SYNC_SIZE
-                + CDIO_CD_HEADER_SIZE;
+              this_track->datastart   = 0;
               this_track->datasize    = M2RAW_SECTOR_SIZE;
               this_track->endsize     = 0;
               switch(cd->disc_mode) {
