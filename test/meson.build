@@ -13,7 +13,7 @@ foreach s : ['check_cue.sh', 'check_iso.sh', 'check_nrg.sh', 'check_udf.sh',
                                           configuration: subst)}
 endforeach
 
-# testiso9660 opens ./data/xa.iso and ./data/isofs-m1.bin from the
+# testiso9660 opens ./data/xa.iso and ./data/isofs-m1.{bin,cue} from the
 # directory it runs in; test/data/meson.build copies them there.
 subdir('data')
 
