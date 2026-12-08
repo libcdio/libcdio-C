@@ -37,10 +37,45 @@
 #include <cdio/iso9660.h>
 #include <cdio/bytesex.h>
 
+#ifndef DATA_DIR
+#define DATA_DIR "./data"
+#endif
+
 #define ISO_XA_FILE "./data/xa.iso"
 #define ISO_XA_FILE_ENTRY_FOO "FOO.;1"
 #define ISO_XA_FILE_ENTRY_FOO_ATTR "----1xrxrx-"
 #define ISO_XA_FILE_ENTRY_FOO_MODE 0551
+
+/* Exercise the CdIo_t traversal callbacks without a physical drive. */
+static int
+test_fs_callbacks(void)
+{
+  CdIo_t *cdio = cdio_open(DATA_DIR "/isofs-m1.cue", DRIVER_BINCUE);
+  iso9660_stat_t *stat, *found;
+  char *path = NULL;
+  int result = 1;
+
+  if (!cdio)
+    return 1;
+
+  stat = iso9660_fs_stat_translate(cdio, "/COPYING");
+  if (!stat)
+    goto out;
+
+  found = iso9660_fs_find_lsn_with_path(cdio, stat->lsn, &path);
+  if (found && path && stat->lsn == 26 && stat->total_size == 17992
+      && found->lsn == stat->lsn && found->total_size == stat->total_size)
+    result = 0;
+  iso9660_stat_free(found);
+
+out:
+  free(path);
+  iso9660_stat_free(stat);
+  cdio_destroy(cdio);
+  if (result)
+    printf("Failed ISO9660 CD-image callback test\n");
+  return result;
+}
 
 static int
 test_oversized_directory_size(void)
@@ -221,6 +256,9 @@ main (int argc, const char *argv[])
   char *dst_p;
   int achars[] = {'!', '"', '%', '&', '(', ')', '*', '+', ',', '-', '.',
                   '/', '?', '<', '=', '>'};
+
+  if (test_fs_callbacks())
+    return 57;
 
   /* The high byte must be shifted as an unsigned value. */
   {
