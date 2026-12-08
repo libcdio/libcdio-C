@@ -1,0 +1,29 @@
+name: Linux, Clang UBSan
+
+on: [push, pull_request]
+
+jobs:
+  build-and-test-clang-ubsan:
+    runs-on: ubuntu-latest
+    env:
+      CC: clang
+      CXX: clang++
+      CFLAGS: -O1 -g -fsanitize=undefined -fno-sanitize-recover=undefined
+      CXXFLAGS: -O1 -g -fsanitize=undefined -fno-sanitize-recover=undefined
+      LDFLAGS: -fsanitize=undefined
+      UBSAN_OPTIONS: print_stacktrace=1:halt_on_error=1
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Setup
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y help2man clang libclang-rt-dev
+
+      - name: Build
+        run: |
+          ./autogen.sh
+          make -j4
+
+      - name: Test
+        run: make check
