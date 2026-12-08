@@ -550,8 +550,11 @@ get_media_changed_linux (const void *p_user_data) {
 #endif
 }
 
+#if defined(USE_LINUX_MCN)
 /**
-  Return the media catalog number MCN.
+  Return the media catalog number MCN, from Linux's CDROM_GET_MCN
+  ioctl. get_mcn_mmc() is used instead unless USE_LINUX_MCN is
+  defined.
 
   Note: string is malloc'd so caller should free() then returned
   string when done with it.
@@ -567,6 +570,7 @@ get_mcn_linux (const void *p_user_data) {
     return NULL;
   return strdup((char *)mcn.medium_catalog_number);
 }
+#endif
 
 /**
   Return the international standard recording code ISRC.
@@ -1726,7 +1730,11 @@ cdio_open_am_linux (const char *psz_orig_source, const char *access_mode)
     .get_hwinfo            = NULL,
     .get_last_session      = get_last_session_linux,
     .get_media_changed     = get_media_changed_linux,
+#if defined(USE_LINUX_MCN)
+    .get_mcn               = get_mcn_linux,
+#else
     .get_mcn               = get_mcn_mmc,
+#endif
     .get_num_tracks        = get_num_tracks_generic,
     .get_track_channels    = get_track_channels_generic,
     .get_track_copy_permit = get_track_copy_permit_generic,
