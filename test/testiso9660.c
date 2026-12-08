@@ -37,6 +37,10 @@
 #include <cdio/iso9660.h>
 #include <cdio/bytesex.h>
 
+#ifndef DATA_DIR
+#define DATA_DIR "./data"
+#endif
+
 #define ISO_XA_FILE "./data/xa.iso"
 #define ISO_XA_FILE_ENTRY_FOO "FOO.;1"
 #define ISO_XA_FILE_ENTRY_FOO_ATTR "----1xrxrx-"
@@ -46,7 +50,7 @@
 static int
 test_fs_callbacks(void)
 {
-  CdIo_t *cdio = cdio_open("./data/isofs-m1.cue", DRIVER_BINCUE);
+  CdIo_t *cdio = cdio_open(DATA_DIR "/isofs-m1.cue", DRIVER_BINCUE);
   iso9660_stat_t *stat, *found;
   char *path = NULL;
   int result = 1;
