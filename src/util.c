@@ -69,9 +69,10 @@ PARTICULAR PURPOSE.\n\
       }
     }
     default_device=cdio_get_default_device(NULL);
-    if (default_device)
+    if (default_device) {
       report( stdout, "Default CD-ROM device: %s\n", default_device);
-    else
+      cdio_free(default_device);
+    } else
       report( stdout, "No CD-ROM device found.\n");
     free(prog_name);
     exit(EXIT_INFO);
