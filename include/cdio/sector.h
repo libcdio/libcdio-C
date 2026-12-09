@@ -140,7 +140,7 @@
         place I came across such useful stuff.
       */
 #define CDIO_CD_MINS              74   /**< max. minutes per CD, not really
-                                          CDIO_PUBLIC a limit */
+                                          a limit */
 #define CDIO_CD_SECS_PER_MIN      60   /**< seconds per minute */
 #define CDIO_CD_FRAMES_PER_SEC    75   /**< frames per second */
 #define CDIO_CD_SYNC_SIZE         12   /**< 12 sync bytes per raw data frame */
