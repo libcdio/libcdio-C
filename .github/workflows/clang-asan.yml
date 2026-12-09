@@ -11,8 +11,8 @@ jobs:
       CFLAGS: -O1 -g -fsanitize=address -fno-omit-frame-pointer
       CXXFLAGS: -O1 -g -fsanitize=address -fno-omit-frame-pointer
       LDFLAGS: -fsanitize=address
-      # Leak checking is a separate follow-up; fail on address errors.
-      ASAN_OPTIONS: detect_leaks=0:halt_on_error=1
+      # Fail on address errors and memory leaks.
+      ASAN_OPTIONS: detect_leaks=1:halt_on_error=1
     steps:
       - uses: actions/checkout@v7
 
