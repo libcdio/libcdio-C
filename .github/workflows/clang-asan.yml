@@ -1,0 +1,30 @@
+name: Linux, Clang ASan
+
+on: [push, pull_request]
+
+jobs:
+  build-and-test-clang-asan:
+    runs-on: ubuntu-latest
+    env:
+      CC: clang
+      CXX: clang++
+      CFLAGS: -O1 -g -fsanitize=address -fno-omit-frame-pointer
+      CXXFLAGS: -O1 -g -fsanitize=address -fno-omit-frame-pointer
+      LDFLAGS: -fsanitize=address
+      # Leak checking is a separate follow-up; fail on address errors.
+      ASAN_OPTIONS: detect_leaks=0:halt_on_error=1
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Setup
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y help2man clang libclang-rt-dev
+
+      - name: Build
+        run: |
+          ./autogen.sh
+          make -j4
+
+      - name: Test
+        run: make check
