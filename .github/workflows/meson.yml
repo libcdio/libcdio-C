@@ -29,7 +29,17 @@ jobs:
         meson compile -C build
 
     - name: Test
+      id: test
       run: meson test -C build --print-errorlogs
+
+    - name: Upload test logs
+      if: failure() && steps.test.outcome == 'failure'
+      uses: actions/upload-artifact@v7
+      with:
+        name: meson-${{ matrix.os }}-test-logs-${{ github.run_attempt }}
+        path: 'build/meson-logs/testlog.junit.xml'
+        retention-days: 7
+        if-no-files-found: warn
 
   msvc:
     # Microsoft's compiler, configured the way libcdio.sln builds.
@@ -61,7 +71,17 @@ jobs:
         meson compile -C build --ninja-args=-k0
 
     - name: Test
+      id: test
       run: meson test -C build --print-errorlogs
+
+    - name: Upload test logs
+      if: failure() && steps.test.outcome == 'failure'
+      uses: actions/upload-artifact@v7
+      with:
+        name: meson-msvc-${{ matrix.arch }}-${{ matrix.buildtype }}-test-logs-${{ github.run_attempt }}
+        path: 'build/meson-logs/testlog.junit.xml'
+        retention-days: 7
+        if-no-files-found: warn
 
   mingw:
     # GNU ld on Windows: separate DLL and static objects, version scripts.
@@ -96,4 +116,14 @@ jobs:
         meson compile -C build
 
     - name: Test
+      id: test
       run: meson test -C build --print-errorlogs
+
+    - name: Upload test logs
+      if: failure() && steps.test.outcome == 'failure'
+      uses: actions/upload-artifact@v7
+      with:
+        name: meson-${{ matrix.sys }}-test-logs-${{ github.run_attempt }}
+        path: 'build/meson-logs/testlog.junit.xml'
+        retention-days: 7
+        if-no-files-found: warn
