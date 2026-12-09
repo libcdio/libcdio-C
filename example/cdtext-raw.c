@@ -143,7 +143,7 @@ read_cdtext(const char *path) {
   cdt = cdtext_init ();
   if(0 != cdtext_data_init(cdt, cdt_packs, size)) {
     fprintf(stderr, "failed to parse CD-Text file `%s'\n", path);
-    free(cdt);
+    cdtext_destroy(cdt);
     exit(2);
   }
 
@@ -166,7 +166,7 @@ main(int argc, const char *argv[]) {
 
   cdt = read_cdtext(cdt_path);
   print_cdtext_info(cdt);
-  free(cdt);
+  cdtext_destroy(cdt);
 
   return 0;
 }
