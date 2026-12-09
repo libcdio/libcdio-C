@@ -184,7 +184,6 @@ get_rock_ridge_filename(iso9660_dir_t * p_iso9660_dir,
   unsigned char *chr;
   int symlink_len = 0;
   CONTINUE_DECLS;
-  int i_namelen = 0;
   int truncate=0;
 
   if (!p_stat || nope == p_stat->rr.b3_rock)
@@ -267,7 +266,6 @@ repeat:
 	    psz_name[i_name_len + 1] = '.';
 	    psz_name[i_name_len + 2] = '\0';
 	  }
-	  i_namelen += sizeof("..") - 1;
 	  break;
 	} else if (rr->u.NM.flags & ISO_ROCK_NM_CURRENT) {
 	  if ((strlen(psz_name) + sizeof(".") - 1) >= 254) {
@@ -279,7 +277,6 @@ repeat:
 	    psz_name[i_name_len] = '.';
 	    psz_name[i_name_len + 1] = '\0';
 	  }
-	  i_namelen += sizeof(".") - 1;
 	  break;
 	}
 
@@ -292,7 +289,6 @@ repeat:
 	  break;
 	}
 	strncat(psz_name, rr->u.NM.name, rr->len - 5);
-	i_namelen += rr->len - 5;
 	break;
       case SIG('P','X'):
 	/* POSIX file attributes */
@@ -450,7 +446,10 @@ repeat:
   if (p_stat->rr.u_su_fields & ISO_ROCK_SUF_FORMAL)
     p_stat->rr.b3_rock = yep;
   free(buffer);
-  return i_namelen; /* If 0, this file did not have a NM field */
+  /* The length of the name stored in psz_name, which is under 255. NM
+     entries may hold NULs, so the sum of their lengths can be much
+     longer. If 0, this file did not have a NM field with a name. */
+  return (int) strlen(psz_name);
 out:
   free(buffer);
   return 0;
