@@ -27,4 +27,14 @@ jobs:
           make -j4
 
       - name: Test
+        id: test
         run: make check
+
+      - name: Upload test logs
+        if: failure() && steps.test.outcome == 'failure'
+        uses: actions/upload-artifact@v7
+        with:
+          name: clang-asan-test-logs-${{ github.run_attempt }}
+          path: '**/test-suite.log'
+          retention-days: 7
+          if-no-files-found: warn
