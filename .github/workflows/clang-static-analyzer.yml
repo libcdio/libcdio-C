@@ -1,0 +1,31 @@
+name: Linux, Clang Static Analyzer
+
+on: [push, pull_request]
+
+jobs:
+  clang-static-analyzer:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Setup
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y clang clang-tools help2man
+
+      - name: Configure
+        run: |
+          autoreconf -fi
+          CC=clang CXX=clang++ ./configure --disable-maintainer-mode
+
+      - name: Analyze
+        run: scan-build --use-cc=clang --use-c++=clang++ -o analyzer-reports make -j4
+
+      - name: Upload analyzer reports
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: clang-static-analyzer-${{ github.run_attempt }}
+          path: analyzer-reports/
+          retention-days: 7
+          if-no-files-found: ignore
