@@ -161,7 +161,7 @@ static void
 process_suboption(const char *subopt, const subopt_entry_t *sublist, const int num,
                   const char *subopt_name)
 {
-  subopt_entry_t *subopt_rec =
+  const subopt_entry_t *subopt_rec =
     bsearch(subopt, sublist, num, sizeof(subopt_entry_t),
             &compare_subopts);
   if (subopt_rec != NULL) {
