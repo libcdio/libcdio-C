@@ -86,7 +86,7 @@ test_oversized_directory_size(void)
     { 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff };
   FILE *source;
   FILE *image;
-  FILE *cue;
+  FILE *cue = NULL;
   uint8_t buffer[4096];
   size_t nread;
   long int root_size_offset;
