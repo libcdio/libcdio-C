@@ -500,6 +500,63 @@ check_timespec_to_stamp(void)
 }
 #endif
 
+/* Copy UDF_IMAGE to a temporary file cut off in the middle of the
+   block that holds EXPECTED_NAME's data, and read that block: it must
+   fail rather than return the half that is there padded with zeros, as
+   udf_read_block() did when any of the block could be read. The block
+   is found by the file's contents, "0123456789". Return 0 on success. */
+static int
+check_short_block(void)
+{
+  static const char data[] = "0123456789";
+  udf_t *p_udf;
+  udf_dirent_t *p_udf_root, *p_udf_file;
+  uint8_t buf[UDF_BLOCKSIZE];
+  const char *psz_tmp;
+  uint8_t *image;
+  long size, lba;
+  ssize_t i_read;
+  int rc = 1;
+
+  image = read_image(&size);
+  if (!image)
+    return 1;
+  for (lba = 0; (lba + 1) * UDF_BLOCKSIZE <= size; lba++)
+    if (!memcmp(image + lba * UDF_BLOCKSIZE, data, sizeof(data) - 1))
+      break;
+  if ((lba + 1) * UDF_BLOCKSIZE > size) {
+    fprintf(stderr, "No data block for %s in %s\n", EXPECTED_NAME, UDF_IMAGE);
+    free(image);
+    return 1;
+  }
+  psz_tmp = write_temp_image(image, lba * UDF_BLOCKSIZE + 5);
+  if (!psz_tmp)
+    return 1;
+
+  p_udf = udf_open(psz_tmp);
+  p_udf_root = p_udf ? udf_get_root(p_udf, true, 0) : NULL;
+  p_udf_file = p_udf_root ? udf_fopen(p_udf_root, EXPECTED_NAME) : NULL;
+  if (!p_udf_file) {
+    fprintf(stderr, "Can't open %s in a cut-off copy of %s\n",
+            EXPECTED_NAME, UDF_IMAGE);
+  } else {
+    i_read = udf_read_block(p_udf_file, buf, 1);
+    if (i_read >= 0)
+      fprintf(stderr, "Read %ld bytes of a block cut off after 5 bytes\n",
+              (long) i_read);
+    else
+      rc = 0;
+  }
+  if (p_udf_file)
+    udf_dirent_free(p_udf_file);
+  if (p_udf_root)
+    udf_dirent_free(p_udf_root);
+  if (p_udf)
+    udf_close(p_udf);
+  remove(psz_tmp);
+  return rc;
+}
+
 int
 main(int argc, const char *argv[])
 {
@@ -575,6 +632,12 @@ main(int argc, const char *argv[])
     goto exit;
   }
   printf("-- Good! Invalid File Entry timestamp read as -1\n");
+
+  if (check_short_block()) {
+    rc=11;
+    goto exit;
+  }
+  printf("-- Good! A block cut off by the end of the image isn't read\n");
 
 #if defined(HAVE_STRUCT_TIMESPEC) && defined(HAVE_SETENV) \
   && defined(HAVE_TZSET)
