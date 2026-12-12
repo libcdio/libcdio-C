@@ -497,6 +497,7 @@ main(int argc, char *argv[])
   CdIo *p_cdio=NULL;
   int output_fd=-1;
   FILE *output_stream;
+  int rc = EXIT_SUCCESS;
 
   init();
 
@@ -542,8 +543,12 @@ main(int argc, char *argv[])
 	report( stderr, "error reading block %u\n",
 		(unsigned int) opts.start_lsn );
 	blocklen = 0;
+	rc = EXIT_FAILURE;
       } else {
 	switch (opts.read_mode) {
+	case READ_AUDIO:
+	  blocklen=CDIO_CD_FRAMESIZE_RAW;
+	  break;
 	case READ_M1F1:
 	  blocklen=CDIO_CD_FRAMESIZE;
 	  break;
@@ -571,7 +576,9 @@ main(int argc, char *argv[])
 	    report( stderr, "error reading block %u\n",
 		    (unsigned int) opts.start_lsn );
 	    blocklen = 0;
-	  }
+	    rc = EXIT_FAILURE;
+	  } else
+	    blocklen = CDIO_CD_FRAMESIZE_RAW;
 	} else {
 	  err_exit(
 		   "%s: mode 'any' must be used with a real CD-ROM, not an image file.\n", program_name);
@@ -593,9 +600,11 @@ main(int argc, char *argv[])
     if (opts.hexdump)
       hexdump(output_stream, buffer, blocklen, opts.just_hex);
     else if (opts.output_file) {
-      ssize_t bytes_ret;
-      bytes_ret = write(output_fd, buffer, blocklen);
-      (void)bytes_ret; /* Silence unused warnings */
+      if (write(output_fd, buffer, blocklen) != (ssize_t) blocklen) {
+	report( stderr, "error writing block %u to %s\n",
+		(unsigned int) opts.start_lsn, opts.output_file );
+	rc = EXIT_FAILURE;
+      }
     } else {
       unsigned int i;
       for (i=0; i<blocklen; i++) printf("%c", buffer[i]);
@@ -603,9 +612,9 @@ main(int argc, char *argv[])
 
   }
 
-  if (opts.output_file) close(output_fd);
+  if (opts.output_file && close(output_fd)) rc = EXIT_FAILURE;
 
-  myexit(p_cdio, EXIT_SUCCESS);
+  myexit(p_cdio, rc);
   /* Not reached:*/
   return(EXIT_SUCCESS);
 
