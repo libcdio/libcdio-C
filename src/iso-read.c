@@ -374,7 +374,14 @@ main(int argc, char *argv[])
     return ret;
   }
 
-  fflush (outfd);
+  /* The last blocks may still be in outfd's buffer: a write error
+     can show up only here. */
+  if (fflush (outfd))
+    {
+      perror ("fflush()");
+      fclose (outfd);
+      return 5;
+    }
 
   /* Make sure the file size has the exact same byte size. Without the
      truncate below, the file will a multiple of ISO_BLOCKSIZE.
@@ -382,6 +389,10 @@ main(int argc, char *argv[])
   if (ftruncate (fileno (outfd), bytes_written))
     perror ("ftruncate()");
 
-  fclose (outfd);
+  if (fclose (outfd))
+    {
+      perror ("fclose()");
+      return 5;
+    }
   return 0;
 }
