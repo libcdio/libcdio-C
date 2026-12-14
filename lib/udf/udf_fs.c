@@ -433,7 +433,9 @@ udf_read_sectors (const udf_t *p_udf, void *ptr, lsn_t i_start,
     ret = cdio_stream_seek (p_udf->stream, i_byte_offset, SEEK_SET);
     if (DRIVER_OP_SUCCESS != ret) return ret;
     i_read = cdio_stream_read (p_udf->stream, ptr, UDF_BLOCKSIZE, i_blocks);
-    if (i_read) return DRIVER_OP_SUCCESS;
+    /* A short read is the end of the image: the rest of the blocks
+       aren't there, so don't return what is in ptr as their data. */
+    if (i_read == (long) UDF_BLOCKSIZE * i_blocks) return DRIVER_OP_SUCCESS;
     return DRIVER_OP_ERROR;
   } else {
     return cdio_read_data_sectors(p_udf->cdio, ptr, i_start, UDF_BLOCKSIZE,

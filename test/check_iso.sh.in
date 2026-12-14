@@ -27,6 +27,20 @@ test_iso_read  "$opts" ${fname} ${srcdir}/copying.gpl
 RC=$?
 check_result $RC 'iso-read basic test' "$ISO_READ $opts"
 
+# A file smaller than stdio's buffer is only written out when iso-read
+# flushes its output: a write error there must still make it fail.
+if test -w /dev/full ; then
+  for opts in "--image ${srcdir}/data/cdimage-u2.iso --extract readme.txt" \
+              "--udf --image ${srcdir}/data/test-udf1.iso --extract README" ; do
+    if ../src/iso-read@EXEEXT@ ${opts} -o /dev/full >/dev/null 2>&1 ; then
+      RC=1
+    else
+      RC=0
+    fi
+    check_result $RC 'iso-read write error test' "iso-read ${opts} -o /dev/full"
+  done
+fi
+
 if test -n "@HAVE_ROCK@"; then
   fname=copying-rr
   opts="--quiet ${srcdir}/data/${fname}.iso --iso9660 "
