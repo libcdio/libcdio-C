@@ -554,6 +554,19 @@ endif
 split_static = is_windows and get_option('default_library') == 'both'
 windows_static_only = is_windows and get_option('default_library') == 'static'
 
+# With default_library=both each library offers two dependencies, as
+# PCRE2's build does: dependency('libcdio', static: true) gives the
+# static library (with CDIO_STATIC on Windows), static: false the
+# shared one.  A plain dependency('libcdio') gives the shared library
+# unless default_both_libraries (Meson 1.6) asks for the static one.
+build_both = get_option('default_library') == 'both'
+both_prefer_static = false
+if build_both and meson.version().version_compare('>= 1.6.0')
+  both_prefer_static = get_option('default_both_libraries') == 'static'
+endif
+# The define for programs linking a static library.
+cdio_static_dep_args = is_windows ? ['-DCDIO_STATIC'] : []
+
 # The C++ bindings mark nothing for export, so MSVC builds them static.
 lib_type_cxx = is_msvc ? 'static_library' : 'library'
 
