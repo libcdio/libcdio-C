@@ -3,6 +3,9 @@ Building `libcdio` from released source
 
 See [README-develop.md](README-develop.md) if you plan use the git or development version.
 
+There are two ways to build libcdio: with `configure` and `make`, described
+first, or with [Meson](#building-with-meson).
+
 * To compile the source, you'll need a POSIX shell and utilities (sh, sed, grep, cat), an ANSI C compiler like gcc, and a POSIX "make" program like GNU make or remake. You may also want to have "libtool" installed for building portable shared libraries.
 
 * Uncompress and unpack the source code using for example "tar". Recent
@@ -47,6 +50,121 @@ If you are debugging libcdio, the libtool and the dynamic libraries
 can make things harder. I suggest setting `CFLAGS` to include
 `-fno-inline -g` and using `--disable-shared` on `configure`.
 
+Building with Meson
+-------------------
+
+libcdio can also be built with [Meson](https://mesonbuild.com) instead of
+`configure` and `make`. The Meson build is tested on GNU/Linux,
+macOS and Windows, where it also works with Microsoft's compiler.
+You need Meson 1.3.0 or later, [Ninja](https://ninja-build.org), and a C
+compiler, plus a C++ compiler for the C++ bindings unless you turn them
+off.
+
+* Go into the directory and configure a build directory, here `build`:
+
+```shell
+    cd libcdio-*
+    meson setup build  # add --prefix=DIR to install somewhere else
+```
+
+* Compile everything:
+
+```shell
+    meson compile -C build
+```
+
+* Run the regression tests if you want:
+
+```shell
+    meson test -C build
+```
+
+  The tests are grouped into the suites `lib`, `driver`, `example` and
+  `regression`. To run one suite, use for example
+  `meson test -C build --suite regression`.
+
+* Install:
+
+```shell
+    meson install -C build  # you may have to do this as root
+```
+
+`meson configure build` lists every option and its current value. You can
+set options on the `meson setup` line or change them later, for example
+with `meson configure build -Dcddb=disabled`. Most options have a
+`configure` counterpart:
+
+| configure                         | Meson                          |
+|-----------------------------------|--------------------------------|
+| `--disable-cxx`                   | `-Dcxx=false`                  |
+| `--enable-cpp-progs`              | `-Dcpp-examples=true`          |
+| `--disable-example-progs`         | `-Dexamples=false`             |
+| `--disable-joliet`                | `-Djoliet=false`               |
+| `--disable-rock`                  | `-Drock=false`                 |
+| `--disable-compatibility`         | `-Dcompatibility=false`        |
+| `--disable-cddb`                  | `-Dcddb=disabled`              |
+| `--enable-vcd-info`               | `-Dvcd-info=enabled`           |
+| `--without-cd-drive`              | `-Dcd-drive=false`             |
+| `--without-cd-info`               | `-Dcd-info=false`              |
+| `--without-cd-read`               | `-Dcd-read=false`              |
+| `--without-iso-info`              | `-Diso-info=false`             |
+| `--without-iso-read`              | `-Diso-read=false`             |
+| `--without-cdda-player`           | `-Dcdda-player=disabled`       |
+| `--without-versioned-libs`        | `-Dversioned-libs=disabled`    |
+| `--disable-shared`                | `-Ddefault_library=static`     |
+| `--disable-static`                | `-Ddefault_library=shared`     |
+
+As with `configure`, both shared and static libraries are built by default.
+The manual pages (which need help2man) and the Texinfo manual (which needs
+makeinfo) are built when those tools are found; `-Dman=disabled` and
+`-Dinfo=disabled` turn them off. `-Dtests=false` skips building the tests.
+
+The build type defaults to `debugoptimized`, which is optimized code with
+debugging information. For debugging libcdio itself, `--buildtype=debug`
+turns optimization off, like the `CFLAGS` suggestion above. As with
+`configure`, `meson setup` takes the compiler and flags from `CC`,
+`CFLAGS`, `LDFLAGS` and the other usual environment variables, and uses
+`PKG_CONFIG_PATH` to find libcddb and libvcdinfo in a nonstandard place.
+
+### Windows
+
+The Meson build works with MinGW and with Microsoft's compiler
+(Visual C++ or clang-cl). For Microsoft's compiler, run the commands above
+from a Visual Studio developer command prompt. It does not need libiconv,
+because Win32 calls replace it. libcdio, libiso9660 and libudf are built as
+DLLs, and as static libraries unless you build only shared ones. The C++
+bindings are built only as static libraries. To link the C runtime
+statically, add `-Db_vscrt=static_from_buildtype`.
+
+With Microsoft's compiler, programs that link the static libraries must
+define `CDIO_STATIC`. The pkg-config files of a static-only build
+(`-Ddefault_library=static`) and the Meson dependencies of the static
+libraries add it for you.
+
+### Using libcdio in another Meson project
+
+The libraries install pkg-config files named `libcdio`, `libiso9660`,
+`libudf`, `libcdio++` and `libiso9660++`. Another Meson project finds an
+installed libcdio with `dependency('libcdio')`. With the default
+`-Ddefault_library=both`, `dependency('libcdio', static: true)` gives the
+static libraries and `static: false` the shared ones. Another project can
+also build libcdio as a subproject, with a wrap file
+`subprojects/libcdio.wrap` like this:
+
+```ini
+[wrap-git]
+url = https://github.com/libcdio/libcdio-C.git
+revision = main
+depth = 1
+
+[provide]
+dependency_names = libcdio, libiso9660, libudf
+```
+
+`revision` can also be a tag or a commit. With this wrap file,
+`dependency('libcdio')` uses the installed libcdio if there is one and
+builds the subproject if there isn't.
+
 VCD dependency
 ---------------
 
@@ -79,12 +197,9 @@ package installed.
 For MinGW (<http://www.mingw.org/>) also works provided you have
 libiconv installed.
 
-Support for Microsoft compilers (e.g. Visual C) is not officially
-supported.  You need to make your own "project" files.  Don't
-undertake this unless you are willing to spend time hacking. In the
-past xboxmediacenter team folks I believe have gone this route, as has
-Pete Batard in his rufus project. You may be able to use their project
-files as a starting point.
+Microsoft's compilers (e.g. Visual C) can build libcdio with Meson; see
+[Building with Meson](#windows) above. There are also Visual Studio 2022
+project files in `.vs`.
 
 XBOX
 -----
