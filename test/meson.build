@@ -54,6 +54,24 @@ foreach name, p : test_programs
   )
 endforeach
 
+# With default_library=both, dependency(..., static: true) must give
+# programs the static libraries, and static: false the shared ones (see
+# build_both in the top meson.build).
+if build_both
+  shared_names = []
+  foreach l : [libcdio_shared, libiso9660, libudf]
+    shared_names += fs.name(l.full_path())
+  endforeach
+  foreach kind : ['static', 'shared']
+    exe = executable('teststaticdep_' + kind, 'teststaticdep.c',
+      dependencies: [dependency('libiso9660', static: kind == 'static'),
+                     dependency('libudf', static: kind == 'static')],
+    )
+    test('teststaticdep_' + kind, exe, args: [kind] + shared_names,
+      suite: 'lib')
+  endforeach
+endif
+
 subdir('driver')
 
 # Regression scripts.  They find the programs through top_builddir and

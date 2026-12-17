@@ -76,7 +76,7 @@ if split_static
   libcdio = shared_library('cdio', libcdio_sources, version_h,
     c_args: libcdio_build_args,
     kwargs: libcdio_common + libcdio_shared_kwargs)
-  static_library('cdio', libcdio_sources, version_h,
+  libcdio_static = static_library('cdio', libcdio_sources, version_h,
     c_args: libcdio_static_args,
     kwargs: libcdio_common)
 else
@@ -86,14 +86,45 @@ else
     kwargs: libcdio_common + libcdio_shared_kwargs)
 endif
 
+libcdio_dep_kwargs = {
+  'include_directories': [include_inc, driver_inc],
+  'dependencies': [iconv_dep, extra_deps],
+  'sources': version_h,
+}
 libcdio_dep = declare_dependency(
   link_with: libcdio,
-  include_directories: [include_inc, driver_inc],
   compile_args: libcdio_c_args + cdio_static_args,
-  dependencies: [iconv_dep, extra_deps],
-  sources: version_h,
+  kwargs: libcdio_dep_kwargs,
 )
-meson.override_dependency('libcdio', libcdio_dep)
+
+# The static library's own dependency, for libraries and programs
+# linking it (see build_both in the top meson.build).
+libcdio_static_dep = libcdio_dep
+if build_both
+  libcdio_shared = split_static ? libcdio : libcdio.get_shared_lib()
+  libcdio_shared_dep = declare_dependency(
+    link_with: libcdio_shared,
+    compile_args: libcdio_c_args,
+    kwargs: libcdio_dep_kwargs,
+  )
+  libcdio_static_dep = declare_dependency(
+    link_with: split_static ? libcdio_static : libcdio.get_static_lib(),
+    compile_args: libcdio_c_args + cdio_static_dep_args,
+    kwargs: libcdio_dep_kwargs,
+  )
+  # The first override also answers dependency() without static:.
+  if both_prefer_static
+    libcdio_dep = libcdio_static_dep
+    meson.override_dependency('libcdio', libcdio_static_dep, static: true)
+    meson.override_dependency('libcdio', libcdio_shared_dep, static: false)
+  else
+    libcdio_dep = libcdio_shared_dep
+    meson.override_dependency('libcdio', libcdio_shared_dep, static: false)
+    meson.override_dependency('libcdio', libcdio_static_dep, static: true)
+  endif
+else
+  meson.override_dependency('libcdio', libcdio_dep)
+endif
 
 pkg.generate(libcdio,
   name: 'libcdio',

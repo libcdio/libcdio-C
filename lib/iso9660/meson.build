@@ -33,13 +33,20 @@ libiso9660_shared_kwargs = {
 }
 libiso9660_build_args = lib_visibility_args + ['-DCDIO_BUILDING_LIBISO9660']
 
-if split_static
+if build_both
+  # Each half links libcdio's matching half: a static library hands its
+  # dependencies on to whatever links it.  On Windows the static half
+  # is compiled again with CDIO_STATIC (see split_static); elsewhere it
+  # reuses the shared library's objects, as both_libraries() would.
   libiso9660 = shared_library('iso9660', libiso9660_sources,
     c_args: libiso9660_build_args,
-    kwargs: libiso9660_common + libiso9660_shared_kwargs)
-  static_library('iso9660', libiso9660_sources,
-    c_args: ['-DCDIO_STATIC'],
-    kwargs: libiso9660_common)
+    kwargs: libiso9660_common + libiso9660_shared_kwargs
+      + {'dependencies': libcdio_shared_dep})
+  libiso9660_static = static_library('iso9660',
+    split_static ? libiso9660_sources : [],
+    objects: split_static ? [] : libiso9660.extract_all_objects(recursive: false),
+    c_args: split_static ? ['-DCDIO_STATIC'] : [],
+    kwargs: libiso9660_common + {'dependencies': libcdio_static_dep})
 else
   libiso9660 = build_target('iso9660', libiso9660_sources,
     target_type: lib_type,
@@ -47,14 +54,40 @@ else
     kwargs: libiso9660_common + libiso9660_shared_kwargs)
 endif
 
-libiso9660_dep = declare_dependency(
-  link_with: libiso9660,
-  include_directories: include_directories('.'),
-  dependencies: libcdio_dep,
-)
-meson.override_dependency('libiso9660', libiso9660_dep)
+if build_both
+  libiso9660_shared_dep = declare_dependency(
+    link_with: libiso9660,
+    include_directories: include_directories('.'),
+    dependencies: libcdio_shared_dep,
+  )
+  libiso9660_static_dep = declare_dependency(
+    link_with: libiso9660_static,
+    include_directories: include_directories('.'),
+    dependencies: libcdio_static_dep,
+  )
+  if both_prefer_static
+    libiso9660_dep = libiso9660_static_dep
+    meson.override_dependency('libiso9660', libiso9660_static_dep, static: true)
+    meson.override_dependency('libiso9660', libiso9660_shared_dep, static: false)
+  else
+    libiso9660_dep = libiso9660_shared_dep
+    meson.override_dependency('libiso9660', libiso9660_shared_dep, static: false)
+    meson.override_dependency('libiso9660', libiso9660_static_dep, static: true)
+  endif
+else
+  libiso9660_dep = declare_dependency(
+    link_with: libiso9660,
+    include_directories: include_directories('.'),
+    dependencies: libcdio_dep,
+  )
+  libiso9660_static_dep = libiso9660_dep
+  meson.override_dependency('libiso9660', libiso9660_dep)
+endif
 
+# pkg.generate sees only the shared half, so the private libraries the
+# static half gets through libcdio_dep are named here, as before.
 pkg.generate(libiso9660,
+  libraries_private: build_both ? [iconv_dep, extra_deps] : [],
   name: 'libiso9660',
   description: 'ISO-9660 library of libcdio',
   filebase: 'libiso9660',

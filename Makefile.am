@@ -62,6 +62,7 @@ EXTRA_DIST = \
 	lib/udf/meson.build \
 	src/meson.build \
 	test/meson.build \
+	test/teststaticdep.c \
 	test/data/meson.build \
 	test/driver/meson.build \
 	package/libcdio.spec.in \
