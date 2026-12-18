@@ -32,8 +32,8 @@ also part of the libcdio library.
 %description -l de
 Diese Bibliothek dient zur Kapselung von CD-ROM Zugriffen und
 dessen Kontrolle. Anwendungen brauchen sich nicht um die
-Betriebssystemspezifischen oder Device-AbhÃÂ¤ngigen Eigenschaften
-des CD-ROM zu kÃÂ¼mmern, dies erledigt die Bibliothek.
+Betriebssystemspezifischen oder Device-AbhÃ¤ngigen Eigenschaften
+des CD-ROM zu kÃ¼mmern, dies erledigt die Bibliothek.
 
 %package devel
 Summary:        libcdio development package
@@ -69,8 +69,8 @@ installed.
 
 %description -n cdinfo -l de
 
-cd-info gibt verschiedene informationen über eine CD oder ein CD-Image
-aus, analysiert und informiert über jeden der Tracks und versucht, den
+cd-info gibt verschiedene informationen Ã¼ber eine CD oder ein CD-Image
+aus, analysiert und informiert Ã¼ber jeden der Tracks und versucht, den
 Typ der CD zu ermitteln (z.B. VCD, Audio-CD, PhotoCD, eine bootbare CD
 usw.).
 Zu Audio-CDs werden weitere Informationen ausgegeben, wenn die libcddb

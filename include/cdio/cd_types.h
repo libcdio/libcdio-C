@@ -1,7 +1,7 @@
 /*
     Copyright (C) 2003, 2006, 2008, 2012, 2025 Rocky Bernstein <rocky@gnu.org>
     Copyright (C) 1996,1997,1998  Gerd Knorr <kraxel@bytesex.org>
-    and Heiko Eiﬂfeldt <heiko@hexco.de>
+    and Heiko Ei√üfeldt <heiko@hexco.de>
 
     This program is free software: you can redistribute it and/or modify
     it under the terms of the GNU General Public License as published by

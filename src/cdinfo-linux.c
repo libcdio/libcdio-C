@@ -3,7 +3,7 @@
 
   Copyright (C) 2003,2008 Rocky Bernstein <rocky@gnu.org>
   Copyright (C) 1996,1997,1998  Gerd Knorr <kraxel@bytesex.org>
-        and Heiko Eiﬂfeldt <heiko@hexco.de>
+        and Heiko Ei√üfeldt <heiko@hexco.de>
 
   This program is free software: you can redistribute it and/or modify
   it under the terms of the GNU General Public License as published by
@@ -295,7 +295,7 @@ parse_opt (int key, char *arg, struct argp_state *state)
 static void
 print_version (void)
 {
-  printf( _("CD Info %s | (c) 2003 Gerd Knorr, Heiko Eiﬂfeldt & R. Bernstein\n\
+  printf( _("CD Info %s | (c) 2003 Gerd Knorr, Heiko Ei√üfeldt & R. Bernstein\n\
 This is free software; see the source for copying conditions.\n\
 There is NO warranty; not even for MERCHANTABILITY or FITNESS FOR A\n\
 PARTICULAR PURPOSE.\n\
