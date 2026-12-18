@@ -151,6 +151,9 @@
     <ClCompile Include="..\lib\driver\netbsd.c">
       <Filter>Source Files\driver</Filter>
     </ClCompile>
+    <ClCompile Include="..\lib\driver\haiku.c">
+      <Filter>Source Files\driver</Filter>
+    </ClCompile>
     <ClCompile Include="..\lib\driver\gnu_linux.c">
       <Filter>Source Files\driver</Filter>
     </ClCompile>

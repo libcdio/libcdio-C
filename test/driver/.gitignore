@@ -16,6 +16,7 @@
 /follow_symlink
 /freebsd
 /gnu_linux
+/haiku
 /logger
 /mmc_read
 /mmc_write

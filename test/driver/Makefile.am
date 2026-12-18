@@ -43,6 +43,8 @@ realpath_LDADD   = $(LIBCDIO_LIBS) $(LTLIBICONV)
 gnu_linux_SOURCES= helper.c gnu_linux.c
 gnu_linux_LDADD  = $(LIBCDIO_LIBS) $(LTLIBICONV)
 
+haiku_LDADD      = $(LIBCDIO_LIBS) $(LTLIBICONV)
+
 logger_LDADD     = $(LIBCDIO_LIBS) $(LTLIBICONV)
 
 mmc_read_LDADD   = $(LIBCDIO_LIBS) $(LTLIBICONV)
@@ -63,7 +65,7 @@ win32_LDADD      = $(LIBCDIO_LIBS) $(LTLIBICONV)
 
 check_PROGRAMS   = \
 	abs_path bincue bincue_files cdda cdrdao cdtext freebsd gnu_linux \
-	logger mmc_read mmc_write nrg \
+	haiku logger mmc_read mmc_write nrg \
 	osx realpath solaris track win32
 
 TESTS = $(check_PROGRAMS)

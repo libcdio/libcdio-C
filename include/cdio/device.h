@@ -164,6 +164,8 @@ typedef enum {
                        listed before NRG, to make the code prefer
                        BIN/CUE over NRG when both exist. */
   DRIVER_NRG,     /**< Nero NRG format CD image. */
+  DRIVER_HAIKU,   /**< Haiku driver. Listed after the image drivers to
+                       keep the values of the older entries unchanged. */
   DRIVER_DEVICE   /**< Is really a set of the above; should come last */
 } driver_id_t;
 
@@ -749,6 +751,49 @@ CDIO_PUBLIC char *cdio_get_default_device_solaris(void);
    driver can find.
  */
 CDIO_PUBLIC char **cdio_get_devices_solaris(void);
+
+/**
+   Set up CD-ROM for reading using the Haiku driver. The
+   device_name is the some sort of device name, e.g.
+   /dev/disk/scsi/0/1/0/raw.
+
+   @return the cdio object for subsequent operations.
+   `NULL` on error or there is no Haiku driver.
+ */
+CDIO_PUBLIC CdIo_t *cdio_open_haiku(const char *psz_source);
+
+/**
+   Set up CD-ROM for reading using the Haiku driver. The
+   device_name is the some sort of device name.
+
+   The access mode can be "IOCTL" (the default: audio sectors are read
+   using the B_SCSI_READ_CD ioctl), "READ_CD" (audio sectors are read
+   using an MMC READ CD command), "MMC_RDWR" (like "READ_CD", but the
+   device is opened read-write) or "MMC_RDWR_EXCL" (like "MMC_RDWR",
+   but the device is opened exclusively).
+
+   @return the cdio object for subsequent operations.
+   `NULL` on error or there is no Haiku driver.
+ */
+CDIO_PUBLIC CdIo_t *cdio_open_am_haiku(const char *psz_source,
+                                       const char *psz_access_mode);
+
+/**
+   Return a string containing the default device name that the
+   Haiku driver would use when none is specified. This is the first
+   optical drive found below /dev/disk.
+
+   `NULL` is returned on error or if there is no CD-ROM device.
+
+   @see cdio_open_cd(), cdio_open()
+ */
+CDIO_PUBLIC char *cdio_get_default_device_haiku(void);
+
+/**
+   Return a list of all of the CD-ROM devices that the Haiku
+   driver can find.
+ */
+CDIO_PUBLIC char **cdio_get_devices_haiku(void);
 
 /**
    Set up CD-ROM for reading using the Apple OSX driver. The

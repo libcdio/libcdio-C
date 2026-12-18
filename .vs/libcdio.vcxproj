@@ -181,6 +181,7 @@
     <ClCompile Include="..\lib\driver\ds.c" />
     <ClCompile Include="..\lib\driver\FreeBSD\freebsd.c" />
     <ClCompile Include="..\lib\driver\gnu_linux.c" />
+    <ClCompile Include="..\lib\driver\haiku.c" />
     <ClCompile Include="..\lib\driver\image\bincue.c" />
     <ClCompile Include="..\lib\driver\image\cdrdao.c" />
     <ClCompile Include="..\lib\driver\image\nrg.c" />
