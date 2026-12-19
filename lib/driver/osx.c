@@ -467,6 +467,7 @@ run_mmc_cmd_osx( void *p_user_data,
 
     fprintf(stderr, "\n");
     memcpy((void *) p_env->gen.scsi_mmc_sense, &p_env->sense, kSenseDefaultSize);
+    p_env->gen.scsi_mmc_sense_valid = kSenseDefaultSize;
 
     return DRIVER_OP_MMC_SENSE_DATA;
   }
