@@ -937,8 +937,10 @@ static int
 get_device_fd_win32(void *p_user_data) {
   _img_private_t *p_env = p_user_data;
   /* File handles are guaranteed to be 32 bit even on 64 bit Windows, so this
-   * will always fit in an int. */
-  return (int)p_env->h_device_handle;
+   * will always fit in an int.  The cast goes through intptr_t, the integer
+   * the size of a pointer, so that 64 bit compilers do not warn that the
+   * pointer is cut short. */
+  return (int)(intptr_t)p_env->h_device_handle;
 }
 #endif
 
