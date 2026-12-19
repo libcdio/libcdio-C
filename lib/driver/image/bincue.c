@@ -403,10 +403,13 @@ le32(const unsigned char *p)
     | (uint32_t) p[3] << 24;
 }
 
-/* Where a WAVE FILE's samples begin: at its "data" chunk. They must be
-   CD audio: 16-bit stereo PCM at 44.1 kHz. */
+/* Where a WAVE FILE's samples begin: at its "data" chunk; and where they
+   end, *end, with it, or -1 for the end of the file: its size is 0 or
+   0xFFFFFFFF where a writer could not go back to fill it in. What comes
+   after them (a "LIST" or "id3 " chunk of tags) is not samples. They
+   must be CD audio: 16-bit stereo PCM at 44.1 kHz. */
 static bool
-wave_data_offset(const char *psz_name, off_t *offset,
+wave_data_offset(const char *psz_name, off_t *offset, off_t *end,
                  cdio_log_level_t log_level)
 {
   unsigned char head[24];
@@ -447,6 +450,8 @@ wave_data_offset(const char *psz_name, off_t *offset,
         goto done;
       }
       *offset = (off_t) ftell(fp);
+      *end = (0 == size || 0xFFFFFFFF == size) ? -1
+        : *offset + (off_t) size;
       ok = *offset > 0;
       goto done;
     }
@@ -490,9 +495,11 @@ file_name_and_type(char *psz_rest, char **ppsz_name, char **ppsz_type)
 }
 
 /* The FILE that has just ended: its last run of sectors is as long as
-   what is left of it; the next FILE's first sector comes after it. */
+   what is left of it, to its end or to @i_end bytes into it if that is
+   before (a WAVE's samples', or -1); the next FILE's first sector comes
+   after it. */
 static bool
-end_file(_img_private_t *cd, int i_file_extent, lsn_t *p_next,
+end_file(_img_private_t *cd, int i_file_extent, off_t i_end, lsn_t *p_next,
          const char *psz_cue_name, cdio_log_level_t log_level)
 {
   _bincue_private_t *p_bincue = bincue_private(cd);
@@ -505,6 +512,8 @@ end_file(_img_private_t *cd, int i_file_extent, lsn_t *p_next,
   }
   e = &p_bincue->extents[p_bincue->i_extents - 1];
   size = cdio_stream_stat(e->data_source);
+  if (i_end >= 0 && i_end < size)
+    size = i_end;
   if (size < e->offset) {
     cdio_log(log_level, "%s: a FILE shorter than its INDEXes say",
              psz_cue_name);
@@ -616,6 +625,8 @@ parse_cuefile (_img_private_t *cd, const char *psz_cue_name)
   char *psz_file = NULL;        /* the current FILE */
   lsn_t i_file_base = 0;        /* LSN of its first sector */
   off_t i_file_header = 0;      /* bytes before it (a WAVE's header) */
+  off_t i_file_end = -1;        /* where its sectors end, if before its
+                                   end (a WAVE's samples) */
   bool b_file_swap = false;     /* MOTOROLA: big-endian samples */
   int i_file_extent = -1;       /* its first run in extents[], if any */
   int i_extent_track = -1;      /* the track of the last run */
@@ -790,7 +801,7 @@ parse_cuefile (_img_private_t *cd, const char *psz_cue_name)
         if (cd) {
           char *dirname = cdio_dirname(psz_cue_name);
           char *filename = cdio_abspath(dirname, psz_name);
-          off_t i_header = 0;
+          off_t i_header = 0, i_end = -1;
           bool b_swap = false;
 
           free(dirname);
@@ -799,8 +810,9 @@ parse_cuefile (_img_private_t *cd, const char *psz_cue_name)
           if (psz_file && i_file_extent < 0) {
             cdio_stdio_destroy(p_bincue->files[--p_bincue->i_files]);
             p_bincue->files[p_bincue->i_files] = NULL;
-          } else if (psz_file && !end_file(cd, i_file_extent, &i_file_base,
-                                           psz_cue_name, log_level)) {
+          } else if (psz_file && !end_file(cd, i_file_extent, i_file_end,
+                                           &i_file_base, psz_cue_name,
+                                           log_level)) {
             free(filename);
             goto err_exit;
           }
@@ -809,7 +821,7 @@ parse_cuefile (_img_private_t *cd, const char *psz_cue_name)
           } else if (0 == strcmp(psz_type, "MOTOROLA")) {
             b_swap = true;
           } else if (0 == strcmp(psz_type, "WAVE")) {
-            if (!wave_data_offset(filename, &i_header, log_level)) {
+            if (!wave_data_offset(filename, &i_header, &i_end, log_level)) {
               free(filename);
               goto err_exit;
             }
@@ -832,6 +844,7 @@ parse_cuefile (_img_private_t *cd, const char *psz_cue_name)
           free(psz_file);
           psz_file = filename;
           i_file_header = i_header;
+          i_file_end = i_end;
           b_file_swap = b_swap;
           i_file_extent = -1;
         }
@@ -887,6 +900,7 @@ parse_cuefile (_img_private_t *cd, const char *psz_cue_name)
               psz_file = strdup(cd->gen.source_name);
               i_file_base = 0;
               i_file_header = 0;
+              i_file_end = -1;
               b_file_swap = false;
               i_file_extent = -1;
             }
@@ -1314,8 +1328,8 @@ parse_cuefile (_img_private_t *cd, const char *psz_cue_name)
   }
 
   if (NULL != cd) {
-    if (!psz_file || !end_file(cd, i_file_extent, &i_file_base, psz_cue_name,
-                               log_level))
+    if (!psz_file || !end_file(cd, i_file_extent, i_file_end, &i_file_base,
+                               psz_cue_name, log_level))
       goto err_exit;
     cd->gen.toc_init = true;
   }

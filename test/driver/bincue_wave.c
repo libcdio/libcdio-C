@@ -106,7 +106,8 @@ check_file_types(void)
 }
 
 /* WAVE headers: refused unless they hold 16-bit stereo PCM at 44.1 kHz,
-   described before the samples; WAVE_FORMAT_EXTENSIBLE is read. Each
+   described before the samples; WAVE_FORMAT_EXTENSIBLE is read, and the
+   samples end with their "data" chunk. Each
    is a RIFF header, a "fmt " chunk and a "data" chunk, changed. */
 static int
 check_wave_headers(void)
@@ -187,6 +188,35 @@ check_wave_headers(void)
       || DRIVER_OP_SUCCESS != cdio_read_audio_sectors(p_cdio, buf, 9, 1)
       || holds_sector(buf, sizeof(buf), 9, "WAVE_FORMAT_EXTENSIBLE")) {
     printf("Incorrect: a WAVE_FORMAT_EXTENSIBLE FILE.\n");
+    ret = 1;
+  }
+  if (p_cdio) cdio_destroy(p_cdio);
+
+  /* Tags after the samples, as many writers put them (here 3 sectors'
+     worth, in an "id3 " chunk): not samples, so the track is the "data"
+     chunk's 10 sectors. */
+  memcpy(head, good, sizeof(good));
+  for (i = 0; i < 4; i++)
+    head[DATA_ID + 4 + i] =
+      (unsigned char) ((10 * CDIO_CD_FRAMESIZE_RAW) >> (8 * i));
+  if (write_file("bincue-3.wav", head, sizeof(head), 0, 10, RAW_LE))
+    return 1;
+  {
+    FILE *f = fopen("bincue-3.wav", "ab");
+    static const unsigned char id3[8] = { 'i','d','3',' ', 0x90,0x1B,0,0 };
+    size_t k;
+    if (!f) return 1;
+    fwrite(id3, 1, sizeof(id3), f);
+    for (k = 0; k < 3 * CDIO_CD_FRAMESIZE_RAW; k++)
+      fputc(0xAB, f);
+    fclose(f);
+  }
+  p_cdio = open_cue(cue);
+  if (!p_cdio || cdio_get_track_lsn(p_cdio, CDIO_CDROM_LEADOUT_TRACK) != 10
+      || DRIVER_OP_SUCCESS != cdio_read_audio_sectors(p_cdio, buf, 9, 1)
+      || holds_sector(buf, sizeof(buf), 9, "a WAVE FILE with tags after")) {
+    printf("Incorrect: a WAVE FILE's tags after its samples are read as "
+           "samples.\n");
     ret = 1;
   }
   if (p_cdio) cdio_destroy(p_cdio);
