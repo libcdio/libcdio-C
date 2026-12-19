@@ -579,6 +579,29 @@ check_no_file_line(void)
   return ret;
 }
 
+/* A UTF-8 byte order mark before the sheet, as EAC and CUETools write
+   before one that is not all ASCII. */
+static int
+check_byte_order_mark(void)
+{
+  CdIo_t *p_cdio;
+  int ret = 0;
+
+  if (write_sectors("bincue-1.bin", 0, 300, RAW_LE, false))
+    return 1;
+  p_cdio = open_cue("\xEF\xBB\xBF" "FILE \"bincue-1.bin\" BINARY\n"
+                    "  TRACK 01 AUDIO\n"
+                    "    INDEX 01 00:00:00\n");
+  if (!p_cdio || cdio_get_num_tracks(p_cdio) != 1
+      || cdio_get_track_lsn(p_cdio, CDIO_CDROM_LEADOUT_TRACK) != 300) {
+    printf("Incorrect: a sheet after a byte order mark.\n");
+    ret = 1;
+  }
+  if (p_cdio) cdio_destroy(p_cdio);
+  remove_files();
+  return ret;
+}
+
 int
 main(int argc, const char *argv[])
 {
@@ -607,6 +630,8 @@ main(int argc, const char *argv[])
   if (check_truncated_file())
     ret = 1;
   if (check_no_file_line())
+    ret = 1;
+  if (check_byte_order_mark())
     ret = 1;
   return ret;
 }

@@ -733,6 +733,10 @@ parse_cuefile (_img_private_t *cd, const char *psz_cue_name)
   while ((fgets(psz_line, MAXLINE, fp)) != NULL) {
 
     i_line++;
+    /* A UTF-8 byte order mark, as EAC and CUETools write before a sheet
+       that is not all ASCII. */
+    if (1 == i_line && 0 == strncmp(psz_line, "\xEF\xBB\xBF", 3))
+      memmove(psz_line, psz_line + 3, strlen(psz_line + 3) + 1);
     memcpy(psz_raw, psz_line, sizeof(psz_raw));
 
     saveptr = NULL;
