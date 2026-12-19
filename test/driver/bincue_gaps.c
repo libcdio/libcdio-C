@@ -122,6 +122,32 @@ check_pregap_silence(void)
     ret = 1;
   }
   if (p_cdio) cdio_destroy(p_cdio);
+
+  /* A PREGAP and an INDEX 00: the pregap begins with the silence. */
+  if (write_sectors("bincue-1.bin", 0, 300, RAW_LE, false)
+      || write_sectors("bincue-2.bin", 375, 200, RAW_LE, false))
+    return 1;
+  p_cdio = open_cue("FILE \"bincue-1.bin\" BINARY\n"
+                    "  TRACK 01 AUDIO\n"
+                    "    INDEX 01 00:00:00\n"
+                    "FILE \"bincue-2.bin\" BINARY\n"
+                    "  TRACK 02 AUDIO\n"
+                    "    PREGAP 00:01:00\n"
+                    "    INDEX 00 00:00:00\n"
+                    "    INDEX 01 00:02:00\n");
+  if (!p_cdio || cdio_get_track_lsn(p_cdio, 2) != 525
+      || cdio_get_track_pregap_lsn(p_cdio, 2) != 300
+      || cdio_get_track_lsn(p_cdio, CDIO_CDROM_LEADOUT_TRACK) != 575
+      || reads_silence(p_cdio, 300, 75, "a PREGAP before an INDEX 00")
+      || DRIVER_OP_SUCCESS != cdio_read_audio_sectors(p_cdio, buf, 375, 1)
+      || holds_sector(buf, sizeof(buf), 375, "an INDEX 00 after a PREGAP")) {
+    printf("Incorrect: a PREGAP and an INDEX 00: track 2 at %ld, its "
+           "pregap at %ld; not 525 and 300.\n",
+           p_cdio ? (long) cdio_get_track_lsn(p_cdio, 2) : -1L,
+           p_cdio ? (long) cdio_get_track_pregap_lsn(p_cdio, 2) : -1L);
+    ret = 1;
+  }
+  if (p_cdio) cdio_destroy(p_cdio);
   remove_files();
   return ret;
 }
