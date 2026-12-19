@@ -40,22 +40,6 @@
 #include <cdio/sector.h>
 #include <cdio/util.h>
 
-/* For SCSI TR_* enumerations */
-typedef enum {
-  TR_OK =            0,
-  TR_EWRITE =        1  /**< Error writing packet command (transport) */,
-  TR_EREAD =         2  /**< Error reading packet data (transport) */,
-  TR_UNDERRUN =      3  /**< Read underrun */,
-  TR_OVERRUN =       4  /**< Read overrun */,
-  TR_ILLEGAL =       5  /**< Illegal/rejected request */,
-  TR_MEDIUM =        6  /**< Medium error */,
-  TR_BUSY =          7  /**< Device busy */,
-  TR_NOTREADY =      8  /**< Device not ready */,
-  TR_FAULT =         9  /**< Device failure */,
-  TR_UNKNOWN =      10  /**< Unspecified error */,
-  TR_STREAMING =    11  /**< loss of streaming */,
-} transport_error_t;
-
 #include "cdio_assert.h"
 #include "cdio_private.h"
 #include "cdtext_private.h"
@@ -201,16 +185,9 @@ static bool
 ProbeStorageDevices(void)
 {
   io_service_t  next_service;
-  mach_port_t   master_port;
   kern_return_t kern_result;
   io_iterator_t service_iterator;
   CFMutableDictionaryRef classes_to_match;
-
-  kern_result = IOMasterPort( MACH_PORT_NULL, &master_port );
-  if( kern_result != KERN_SUCCESS )
-    {
-      return false;
-    }
 
   classes_to_match = IOServiceMatching( kIOBlockStorageDeviceClass );
   if( classes_to_match == NULL )
@@ -218,7 +195,7 @@ ProbeStorageDevices(void)
       return false;
     }
 
-  kern_result = IOServiceGetMatchingServices( master_port,
+  kern_result = IOServiceGetMatchingServices( MACH_PORT_NULL,
                                               classes_to_match,
                                               &service_iterator );
   if( kern_result != KERN_SUCCESS )
@@ -349,8 +326,8 @@ init_osx(_img_private_t *p_env) {
   if( *psz_devname == 'r' )
     ++psz_devname;
 
-  ret = IOServiceGetMatchingServices( kIOMasterPortDefault,
-                                      IOBSDNameMatching(kIOMasterPortDefault,
+  ret = IOServiceGetMatchingServices( MACH_PORT_NULL,
+                                      IOBSDNameMatching(MACH_PORT_NULL,
                                                         0, psz_devname),
                                       &iterator );
 
@@ -448,7 +425,7 @@ run_mmc_cmd_osx( void *p_user_data,
 
   if (i_buf > MAX_BIG_BUFF_SIZE) {
     fprintf(stderr, "Excessive request size: %d bytes\n", i_buf);
-    return TR_ILLEGAL;
+    return DRIVER_OP_BAD_PARAMETER;
   }
 
   buf.address = (IOVirtualAddress)p_buf;
@@ -458,14 +435,14 @@ run_mmc_cmd_osx( void *p_user_data,
                                                        cmdbuf, i_cdb);
   if (ret != kIOReturnSuccess) {
     fprintf(stderr, "SetCommandDescriptorBlock: %x\n", ret);
-    return TR_UNKNOWN;
+    return DRIVER_OP_ERROR;
   }
 
   ret = (*p_env->scsi_task)->SetScatterGatherEntries(p_env->scsi_task, &buf, 1,
                                                      i_buf, dir);
   if (ret != kIOReturnSuccess) {
     fprintf(stderr, "SetScatterGatherEntries: %x\n", ret);
-    return TR_UNKNOWN;
+    return DRIVER_OP_ERROR;
   }
 
   ret = (*p_env->scsi_task)->ExecuteTaskSync(p_env->scsi_task, &p_env->sense,
@@ -473,7 +450,7 @@ run_mmc_cmd_osx( void *p_user_data,
                                              &p_env->realized_len);
   if (ret != kIOReturnSuccess) {
     fprintf(stderr, "ExecuteTaskSync: %x\n", ret);
-    return TR_UNKNOWN;
+    return DRIVER_OP_ERROR;
   }
 
   if (p_env->status != kSCSITaskStatus_GOOD) {
@@ -491,7 +468,7 @@ run_mmc_cmd_osx( void *p_user_data,
     fprintf(stderr, "\n");
     memcpy((void *) p_env->gen.scsi_mmc_sense, &p_env->sense, kSenseDefaultSize);
 
-    return TR_UNKNOWN;
+    return DRIVER_OP_MMC_SENSE_DATA;
   }
 
   if (p_env->sense.VALID_RESPONSE_CODE) {
@@ -503,41 +480,41 @@ run_mmc_cmd_osx( void *p_user_data,
     case 0:
       if (errno == 0)
         errno = EIO;
-      return (TR_UNKNOWN);
+      return (DRIVER_OP_ERROR);
     case 1:
       break;
     case 2:
       if (errno == 0)
         errno = EBUSY;
-      return (TR_BUSY);
+      return (DRIVER_OP_ERROR);
     case 3:
       if (ASC == 0x0C && ASCQ == 0x09) {
         /* loss of streaming */
         if (errno == 0)
           errno = EIO;
-        return (TR_STREAMING);
+        return (DRIVER_OP_ERROR);
       } else {
         if (errno == 0)
           errno = EIO;
-        return (TR_MEDIUM);
+        return (DRIVER_OP_ERROR);
       }
     case 4:
       if (errno == 0)
         errno = EIO;
-      return (TR_FAULT);
+      return (DRIVER_OP_ERROR);
     case 5:
       if (errno == 0)
         errno = EINVAL;
-      return (TR_ILLEGAL);
+      return (DRIVER_OP_BAD_PARAMETER);
     default:
       if (errno == 0)
         errno = EIO;
-      return (TR_UNKNOWN);
+      return (DRIVER_OP_ERROR);
     }
   }
 
   errno = 0;
-  return (0);
+  return DRIVER_OP_SUCCESS;
 }
 #endif
 
@@ -640,26 +617,6 @@ run_mmc_cmd_osx( const void *p_user_data,
 #endif /* 0*/
 
 /***************************************************************************
- * GetDeviceIterator - Gets an io_iterator_t for our class type
- ***************************************************************************/
-
-static io_iterator_t
-GetDeviceIterator ( const char * deviceClass )
-{
-
-  IOReturn      err      = kIOReturnSuccess;
-  io_iterator_t iterator = MACH_PORT_NULL;
-
-  err = IOServiceGetMatchingServices ( kIOMasterPortDefault,
-                                       IOServiceMatching ( deviceClass ),
-                                       &iterator );
-  cdio_assert ( err == kIOReturnSuccess );
-
-  return iterator;
-
-}
-
-/***************************************************************************
  * GetFeaturesFlagsForDrive -Gets the bitfield which represents the
  * features flags.
  ***************************************************************************/
@@ -759,10 +716,11 @@ get_drive_service_osx(const _img_private_t *p_env)
   if (ret)
     return 0;
   while (ancestor) {
+    io_registry_entry_t next_ancestor;
+
     if (IOObjectConformsTo(ancestor, "IOBlockStorageDevice"))
       return ancestor;
 
-    io_registry_entry_t next_ancestor;
     ret = IORegistryEntryGetParentEntry(ancestor, kIOServicePlane, &next_ancestor);
     IOObjectRelease(ancestor);
     if (ret)
@@ -831,17 +789,17 @@ get_drive_cap_osx(const void *p_user_data,
         ***/
 
     /* FIXME: fill out. For now assume CD-ROM is relatively modern. */
-      *p_misc_cap = (
-                     CDIO_DRIVE_CAP_MISC_CLOSE_TRAY
-                     | CDIO_DRIVE_CAP_MISC_EJECT
-                     | CDIO_DRIVE_CAP_MISC_LOCK
-                     | CDIO_DRIVE_CAP_MISC_SELECT_SPEED
-                     | CDIO_DRIVE_CAP_MISC_MULTI_SESSION
-                     | CDIO_DRIVE_CAP_MISC_MEDIA_CHANGED
-                     | CDIO_DRIVE_CAP_MISC_RESET
-                     | CDIO_DRIVE_CAP_READ_MCN
-                     | CDIO_DRIVE_CAP_READ_ISRC
-                     );
+    *p_misc_cap = (
+                   CDIO_DRIVE_CAP_MISC_CLOSE_TRAY
+                   | CDIO_DRIVE_CAP_MISC_EJECT
+                   | CDIO_DRIVE_CAP_MISC_LOCK
+                   | CDIO_DRIVE_CAP_MISC_SELECT_SPEED
+                   | CDIO_DRIVE_CAP_MISC_MULTI_SESSION
+                   | CDIO_DRIVE_CAP_MISC_MEDIA_CHANGED
+                   | CDIO_DRIVE_CAP_MISC_RESET
+                   | CDIO_DRIVE_CAP_READ_MCN
+                   | CDIO_DRIVE_CAP_READ_ISRC
+                   );
 
     IOObjectRelease( service );
   }
@@ -1885,7 +1843,6 @@ cdio_get_devices_osx(void)
   return NULL;
 #else
   io_object_t   next_media;
-  mach_port_t   master_port;
   kern_return_t kern_result;
   io_iterator_t media_iterator;
   CFMutableDictionaryRef classes_to_match;
@@ -1894,12 +1851,6 @@ cdio_get_devices_osx(void)
 
   /* Probe devices to get up to date information. */
   ProbeStorageDevices();
-
-  kern_result = IOMasterPort( MACH_PORT_NULL, &master_port );
-  if( kern_result != KERN_SUCCESS )
-    {
-      return( NULL );
-    }
 
   classes_to_match = IOServiceMatching( kIOMediaClass );
   if( classes_to_match == NULL )
@@ -1913,7 +1864,7 @@ cdio_get_devices_osx(void)
   CFDictionarySetValue( classes_to_match, CFSTR(kIOMediaWholeKey),
                         kCFBooleanTrue );
 
-  kern_result = IOServiceGetMatchingServices( master_port,
+  kern_result = IOServiceGetMatchingServices( MACH_PORT_NULL,
                                               classes_to_match,
                                               &media_iterator );
   if( kern_result != KERN_SUCCESS )
@@ -1994,7 +1945,7 @@ cdio_get_default_device_osx(void)
   CFDictionarySetValue( classes_to_match, CFSTR(kIOMediaWholeKey),
                         kCFBooleanTrue );
 
-  kern_result = IOServiceGetMatchingServices( kIOMasterPortDefault,
+  kern_result = IOServiceGetMatchingServices( MACH_PORT_NULL,
                                               classes_to_match,
                                               &media_iterator );
   if( kern_result != KERN_SUCCESS )
