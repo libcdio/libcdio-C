@@ -814,6 +814,21 @@ traditionally having the @file{.bin} extension in its filename, the
 which is to be written to the CD medium according to the description
 in the @emph{cue} file.
 
+A @emph{cue} file may name several files, one per track as rippers
+such as EAC and XLD write them, and as Redump keeps discs. The disc is
+laid out from them in turn: the @samp{INDEX} times count from the start
+of their own @samp{FILE}, and a track's pregap (its @samp{INDEX 00})
+may be at the end of the file before its own, or at the start of it.
+A @samp{BINARY} file holds the sectors as they are, the samples
+little-endian; a @samp{MOTOROLA} file holds big-endian samples; a
+@samp{WAVE} file is read from its @samp{data} chunk, which must hold
+16-bit stereo PCM at 44.1 kHz. A file of a @samp{MODE1/2048},
+@samp{MODE2/2048}, @samp{MODE2/2324} or @samp{MODE2/2336} track holds
+that many bytes a sector. @samp{PREGAP} and @samp{POSTGAP} are silence
+that no file holds: sectors of zeros before a track's first
+@samp{INDEX}, or after its last. A UTF-8 byte order mark before the
+first line is skipped.
+
 The following is an attempt to describe the subset of the @file{.cue}
 file syntax used in @value{libcdio} and vcdimager in an EBNF-like
 notation:
@@ -822,7 +837,8 @@ notation:
 
 @example
 @cartouche
-<cue-document> ::= +( <file-line> +<track-expr> )
+<cue-document> ::= [ <byte-order-mark> ] <file-line>
+                   +( <track-expr> | <file-line> )
 
 <digit> ::= "0" | "1" ... "8" | "9"
 <number> ::= +<digit>
@@ -833,10 +849,10 @@ notation:
 <pathname-expr> ::= [ "\"" ] <pathname-str-without-spaces> [ "\"" ]
                   | "\"" <pathname-str> "\""
 
-<file-type> ::= "BINARY"
+<file-type> ::= "BINARY" | "MOTOROLA" | "WAVE"
 
-<track-expr> ::= <track-line> [ <flag-line> ]
-                 [ <pregap-line> ] *<index-line> [ <postgap-line> ]
+<track-expr> ::= <track-line> [ <flag-line> ] [ <pregap-line> ]
+                 +( <index-line> | <file-line> ) [ <postgap-line> ]
 
 <flag-line> ::= "FLAGS" *<flag-type> <EOL>
 <flag-type> ::= "DCP"
@@ -850,7 +866,8 @@ notation:
 <postgap-line> ::= "POSTGAP" <msf> <EOL>
 
 <track-type> ::= "AUDIO" | "MODE1/2048" | "MODE1/2352"
-               | "MODE2/2336" | "MODE2/2352"
+               | "MODE2/2048" | "MODE2/2324" | "MODE2/2336"
+               | "MODE2/2352"
 
 <comment-line> ::= "REM" *<char> <EOL>
 @end cartouche
