@@ -48,6 +48,7 @@
 #endif
 
 #include <cdio/util.h>
+#include "../driver/portable.h"
 
 #ifdef HAVE_STDIO_H
 #include <stdio.h>
@@ -289,11 +290,11 @@ udf_get_lba(const udf_file_entry_t *p_udf_fe,
 */
 static
 udf_dirent_t *
-udf_ff_traverse(udf_dirent_t *p_udf_dirent, char *psz_token)
+udf_ff_traverse(udf_dirent_t *p_udf_dirent, char *psz_token, char **saveptr)
 {
   while ((p_udf_dirent = udf_readdir(p_udf_dirent))) {
     if (strcmp(psz_token, p_udf_dirent->psz_name) == 0) {
-      char *next_tok = strtok(NULL, udf_PATH_DELIMITERS);
+      char *next_tok = strtok_r(NULL, udf_PATH_DELIMITERS, saveptr);
 
       if (!next_tok)
 	return p_udf_dirent; /* found */
@@ -305,7 +306,8 @@ udf_ff_traverse(udf_dirent_t *p_udf_dirent, char *psz_token)
 	  udf_dirent_free(p_udf_dirent);
 
 	  /* previous p_udf_dirent_next is freed by udf_ff_traverse. */
-	  p_udf_dirent_next = udf_ff_traverse(p_udf_dirent_next, next_tok);
+	  p_udf_dirent_next = udf_ff_traverse(p_udf_dirent_next, next_tok,
+					      saveptr);
 
 	  return p_udf_dirent_next;
 	}
@@ -327,19 +329,20 @@ udf_fopen(udf_dirent_t *p_udf_root, const char *psz_name)
   if (p_udf_root) {
     char tokenline[udf_MAX_PATHLEN];
     char *psz_token;
+    char *saveptr = NULL;
 
     /* file position must be reset when accessing a new file */
     p_udf_root->p_udf->i_position = 0;
 
     strncpy(tokenline, psz_name, udf_MAX_PATHLEN-1);
     tokenline[udf_MAX_PATHLEN-1] = '\0';
-    psz_token = strtok(tokenline, udf_PATH_DELIMITERS);
+    psz_token = strtok_r(tokenline, udf_PATH_DELIMITERS, &saveptr);
     if (psz_token) {
       udf_dirent_t *p_udf_dirent =
 	udf_new_dirent(&p_udf_root->fe, p_udf_root->p_udf,
 		       p_udf_root->psz_name, p_udf_root->b_dir,
 		       p_udf_root->b_parent);
-      p_udf_file = udf_ff_traverse(p_udf_dirent, psz_token);
+      p_udf_file = udf_ff_traverse(p_udf_dirent, psz_token, &saveptr);
     }
     else if ( 0 == strncmp("/", psz_name, sizeof("/")) ) {
       return udf_new_dirent(&p_udf_root->fe, p_udf_root->p_udf,
