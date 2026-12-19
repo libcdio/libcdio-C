@@ -164,6 +164,82 @@ out:
   return result;
 }
 
+/* A directory record size just below UINT32_MAX passes the block-count
+   overflow check, but still asks for gigabytes when the image is only a
+   few kilobytes.  Make sure readdir() rejects it against the actual image
+   size instead of allocating the claimed size. */
+static int
+test_directory_extent_exceeds_image(void)
+{
+  const char *source_name = DATA_DIR "/copying.iso";
+  const char *image_name = "directory-extent-exceeds-image.iso";
+  const uint8_t oversized_size[8] =
+    { 0x00, 0x00, 0x00, 0xe0, 0xe0, 0x00, 0x00, 0x00 };
+  FILE *source = NULL;
+  FILE *image = NULL;
+  uint8_t buffer[4096];
+  size_t nread;
+  long int root_size_offset;
+  iso9660_t *iso = NULL;
+  CdioISO9660FileList_t *entries = NULL;
+  int result = 1;
+
+  source = fopen(source_name, "rb");
+  image = fopen(image_name, "wb");
+  if (!source || !image) {
+    printf("Could not create crafted ISO image\n");
+    goto out;
+  }
+
+  while ((nread = fread(buffer, 1, sizeof(buffer), source)) != 0) {
+    if (fwrite(buffer, 1, nread, image) != nread) {
+      printf("Could not write crafted ISO image\n");
+      goto out;
+    }
+  }
+  if (ferror(source)) {
+    printf("Could not read ISO fixture\n");
+    goto out;
+  }
+  fclose(source);
+  source = NULL;
+
+  root_size_offset = ISO_PVD_SECTOR * ISO_BLOCKSIZE
+    + offsetof(iso9660_pvd_t, root_directory_record)
+    + offsetof(iso9660_dir_t, size);
+  if (fseek(image, root_size_offset, SEEK_SET) != 0
+      || fwrite(oversized_size, 1, sizeof(oversized_size), image)
+         != sizeof(oversized_size)) {
+    printf("Could not set crafted directory size\n");
+    goto out;
+  }
+  fclose(image);
+  image = NULL;
+
+  iso = iso9660_open(image_name);
+  if (!iso) {
+    printf("Could not open crafted ISO image\n");
+    goto out;
+  }
+  entries = iso9660_ifs_readdir(iso, "/");
+  if (entries) {
+    printf("Incorrectly listed crafted directory extent\n");
+    iso9660_filelist_free(entries);
+    goto out;
+  }
+
+  result = 0;
+out:
+  if (source)
+    fclose(source);
+  if (image)
+    fclose(image);
+  if (iso)
+    iso9660_close(iso);
+  remove(image_name);
+  return result;
+}
+
 
 static bool
 time_compare(struct tm *p_tm1, struct tm *p_tm2)
@@ -596,6 +672,9 @@ main (int argc, const char *argv[])
 
   if (test_oversized_directory_size())
     return 56;
+
+  if (test_directory_extent_exceeds_image())
+    return 57;
 
   return 0;
 }

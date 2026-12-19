@@ -813,6 +813,43 @@ iso9660_directory_block_count(uint64_t size, uint32_t *blocks)
   return true;
 }
 
+/* A directory record may claim a size far larger than the image actually
+   holds.  Reject such extents before calloc() so that malformed images
+   cannot request huge allocations. */
+static bool
+iso9660_ifs_dir_size_fits_stream (const iso9660_t *p_iso, lsn_t lsn,
+                                  uint32_t blocks)
+{
+  const off_t stream_size = cdio_stream_stat (p_iso->stream);
+  int64_t byte_offset;
+
+  if (stream_size < 0)
+    return true;
+
+  byte_offset = (int64_t)lsn * (int64_t)p_iso->i_framesize
+    + p_iso->i_fuzzy_offset + p_iso->i_datastart;
+  if (byte_offset < 0 || (uint64_t)byte_offset > (uint64_t)stream_size)
+    return false;
+
+  return (uint64_t)blocks * ISO_BLOCKSIZE
+    <= (uint64_t)stream_size - (uint64_t)byte_offset;
+}
+
+static bool
+iso9660_dir_size_fits_disc (const CdIo_t *p_cdio, lsn_t lsn,
+                            uint32_t blocks)
+{
+  const lsn_t last_lsn = cdio_get_disc_last_lsn (p_cdio);
+
+  if (last_lsn == CDIO_INVALID_LSN)
+    return true;
+
+  if ((uint64_t)lsn > (uint64_t)last_lsn + 1)
+    return false;
+
+  return (uint64_t)blocks <= (uint64_t)last_lsn + 1 - (uint64_t)lsn;
+}
+
 static inline bool
 _iso9660_is_rock_ridge_enabled(void* p_image)
 {
@@ -1230,6 +1267,11 @@ _fs_stat_traverse (const CdIo_t *p_cdio, const iso9660_stat_t *_root,
   cdio_assert (_root->type == _STAT_DIR);
   if (!iso9660_directory_block_count(_root->total_size, &blocks))
     return NULL;
+  if (!iso9660_dir_size_fits_disc(p_cdio, _root->lsn, blocks))
+    {
+      cdio_warn("Directory extent exceeds image size");
+      return NULL;
+    }
 
   _dirbuf = calloc(1, blocks * ISO_BLOCKSIZE);
   if (!_dirbuf)
@@ -1348,6 +1390,11 @@ _fs_iso_stat_traverse (iso9660_t *p_iso, const iso9660_stat_t *_root,
 
   if (!iso9660_directory_block_count(_root->total_size, &blocks))
     return NULL;
+  if (!iso9660_ifs_dir_size_fits_stream(p_iso, _root->lsn, blocks))
+    {
+      cdio_warn("Directory extent exceeds image size");
+      return NULL;
+    }
   _dirbuf = calloc(1, blocks * ISO_BLOCKSIZE);
   if (!_dirbuf)
     {
@@ -1635,6 +1682,11 @@ iso9660_fs_readdir (CdIo_t *p_cdio, const char psz_path[])
     iso9660_stat_free(p_stat);
     return NULL;
   }
+  if (!iso9660_dir_size_fits_disc(p_cdio, p_stat->lsn, blocks)) {
+    cdio_warn("Directory extent exceeds image size");
+    iso9660_stat_free(p_stat);
+    return NULL;
+  }
 
   retval = _cdio_list_new ();
 
@@ -1728,6 +1780,11 @@ iso9660_ifs_readdir (iso9660_t *p_iso, const char psz_path[])
   }
 
   if (!iso9660_directory_block_count(p_stat->total_size, &blocks)) {
+    iso9660_stat_free(p_stat);
+    return NULL;
+  }
+  if (!iso9660_ifs_dir_size_fits_stream(p_iso, p_stat->lsn, blocks)) {
+    cdio_warn("Directory extent exceeds image size");
     iso9660_stat_free(p_stat);
     return NULL;
   }
