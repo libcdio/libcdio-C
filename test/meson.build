@@ -34,6 +34,7 @@ test_programs = {
   'testudf_ad': [libudf_dep, [], [include_directories('../lib/udf')]],
   'testudf_bad_fid': [libudf_dep, [], [include_directories('../lib/udf')]],
   'testudf_efe': [libudf_dep, [], []],
+  'testmmccaps': [libcdio_dep, [], []],
   'testpregap': [libcdio_dep, [], []],
   'testisom2f2': [libiso9660_dep, [], []],
 }

@@ -26,7 +26,7 @@ SUBDIRS = data driver
 hack = check_sizeof testassert testgetdevices testischar \
        testisocd testisocd2 testisocd_joliet testiso9660 \
        testisorr testisorr_ce test_lib_driver_util testudf \
-       testudf_ad testudf_bad_fid testudf_efe testpregap testisom2f2
+       testudf_ad testudf_bad_fid testudf_efe testmmccaps testpregap testisom2f2
 
 DATA_DIR       = @abs_top_srcdir@/test/data
 
@@ -56,6 +56,7 @@ testudf_efe_LDADD     = $(LIBUDF_LIBS) $(LIBCDIO_LIBS) $(LTLIBICONV)
 
 test_lib_driver_util_LDADD    = $(LIBCDIO_LIBS) $(LTLIBICONV)
 
+testmmccaps_LDADD   = $(LIBCDIO_LIBS) $(LTLIBICONV)
 testpregap_LDADD    = $(LIBCDIO_LIBS) $(LTLIBICONV)
 
 check_SCRIPTS = check_nrg.sh  check_cue.sh  check_cd_read.sh check_udf.sh \

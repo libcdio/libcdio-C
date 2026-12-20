@@ -36,6 +36,7 @@
 #include <cdio/cdio.h>
 #include <cdio/mmc.h>
 #include <cdio/mmc_cmds.h>
+#include "mmc-capabilities.h"
 #include "getopt.h"
 
 
@@ -269,10 +270,16 @@ init(const char *argv0)
   gl_default_cdio_log_handler = cdio_log_set_handler (_log_handler);
 }
 
-static void
-print_mode_sense (unsigned int i_mmc_size, const uint8_t buf[30])
+static bool
+print_mode_sense (unsigned int cmd_len, const uint8_t *reply, size_t size)
 {
-  printf("Mode sense %d information\n", i_mmc_size);
+  size_t len;
+  const uint8_t *buf = mmc_capabilities_page(reply, size, cmd_len, &len);
+
+  if (!buf)
+    return false;
+
+  printf("Mode sense %u information\n", cmd_len);
   if (buf[2] & 0x01) {
     printf("\tReads CD-R media.\n");
   }
@@ -333,10 +340,10 @@ print_mode_sense (unsigned int i_mmc_size, const uint8_t buf[30])
   if (buf[4] & 0x80) {
     printf("\tSupports Buffer under-run free recording on CD-R/RW media.\n");
   }
-  if (buf[4] & 0x01) {
+  if (buf[5] & 0x01) {
     printf("\tCan read audio data with READ CD.\n");
   }
-  if (buf[4] & 0x02) {
+  if (buf[5] & 0x02) {
     printf("\tREAD CD data stream is accurate.\n");
   }
   if (buf[5] & 0x04) {
@@ -349,9 +356,6 @@ print_mode_sense (unsigned int i_mmc_size, const uint8_t buf[30])
     printf("\tSupports C2 error pointers.\n");
   }
   if (buf[5] & 0x20) {
-    printf("\tReads ISRC information.\n");
-  }
-  if (buf[5] & 0x40) {
     printf("\tReads ISRC information.\n");
   }
   if (buf[5] & 0x40) {
@@ -414,16 +418,22 @@ print_mode_sense (unsigned int i_mmc_size, const uint8_t buf[30])
   if (buf[7] & 0x10) {
     printf("\tReads raw R-W subchannel information from lead in.\n");
   }
-  {
+  if (len >= 10) {
     const unsigned int i_speed_Kbs = CDIO_MMC_GETPOS_LEN16(buf,  8);
     printf("\tMaximum read speed is %d K bytes/sec (about %dX)\n",
 	   i_speed_Kbs, i_speed_Kbs / 176) ;
   }
-  printf("\tNumber of Volume levels is %d\n",  CDIO_MMC_GETPOS_LEN16(buf, 10));
-  printf("\tBuffers size for data is %d KB\n", CDIO_MMC_GETPOS_LEN16(buf, 12));
-  printf("\tCurrent read speed is %d KB\n",    CDIO_MMC_GETPOS_LEN16(buf, 14));
-  printf("\tMaximum write speed is %d KB\n",   CDIO_MMC_GETPOS_LEN16(buf, 18));
-  printf("\tCurrent write speed is %d KB\n",   CDIO_MMC_GETPOS_LEN16(buf, 28));
+  if (len >= 12)
+    printf("\tNumber of Volume levels is %d\n",  CDIO_MMC_GETPOS_LEN16(buf, 10));
+  if (len >= 14)
+    printf("\tBuffers size for data is %d KB\n", CDIO_MMC_GETPOS_LEN16(buf, 12));
+  if (len >= 16)
+    printf("\tCurrent read speed is %d KB\n",    CDIO_MMC_GETPOS_LEN16(buf, 14));
+  if (len >= 20)
+    printf("\tMaximum write speed is %d KB\n",   CDIO_MMC_GETPOS_LEN16(buf, 18));
+  if (len >= 30)
+    printf("\tCurrent write speed is %d KB\n",   CDIO_MMC_GETPOS_LEN16(buf, 28));
+  return true;
 }
 
 int
@@ -471,7 +481,7 @@ main(int argc, char *argv[])
       break;
     case OP_MODE_SENSE_2A:
       {
-	uint8_t buf[30] = { 0, };    /* Place to hold returned data */
+	uint8_t buf[MMC_CAPABILITIES_REPLY_SIZE] = { 0 };
 	if (p_op->arg.i_num == 10) {
 	  rc = mmc_mode_sense_10(p_cdio, buf, sizeof(buf),
 				 CDIO_MMC_CAPABILITIES_PAGE);
@@ -479,9 +489,10 @@ main(int argc, char *argv[])
 	  rc = mmc_mode_sense_6(p_cdio, buf, sizeof(buf),
 				 CDIO_MMC_CAPABILITIES_PAGE);
 	}
-	if (DRIVER_OP_SUCCESS == rc) {
-	  print_mode_sense(p_op->arg.i_num, buf);
-	} else {
+	if (DRIVER_OP_SUCCESS == rc &&
+	    !print_mode_sense(p_op->arg.i_num, buf, sizeof(buf)))
+	  rc = DRIVER_OP_ERROR;
+	if (DRIVER_OP_SUCCESS != rc) {
 	  report(stdout, "%s (mmc_mode_sense 2a - drive_cap %d): %s\n",
 		 program_name, p_op->arg.i_num, cdio_driver_errmsg(rc));
 	}
