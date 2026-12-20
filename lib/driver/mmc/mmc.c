@@ -821,7 +821,7 @@ mmc_get_drive_cap (CdIo_t *p_cdio,
 
   /* In the first run we run MODE SENSE 10 we are trying to get the
      length of the data features. */
-  i_status = mmc_mode_sense_10(p_cdio, buf, 8, CDIO_MMC_ALL_PAGES);
+  i_status = mmc_mode_sense_10(p_cdio, buf, 8, page);
 
   if (DRIVER_OP_SUCCESS == i_status) {
     uint16_t i_data_try = (uint16_t) CDIO_MMC_GET_LEN16(buf);
@@ -831,7 +831,7 @@ mmc_get_drive_cap (CdIo_t *p_cdio,
   /* Now try getting all features with length set above, possibly
      truncated or the default length if we couldn't get the proper
      length. */
-  i_status = mmc_mode_sense_10(p_cdio, buf, i_data, CDIO_MMC_ALL_PAGES);
+  i_status = mmc_mode_sense_10(p_cdio, buf, i_data, page);
   if (0 != i_status && CDIO_MMC_CAPABILITIES_PAGE != page) {
     page =  CDIO_MMC_CAPABILITIES_PAGE;
     goto retry;
