@@ -830,6 +830,24 @@ that no file holds: sectors of zeros before a track's first
 an @samp{INDEX 01}, where it starts. A UTF-8 byte order mark before the
 first line is skipped.
 
+A disc of more than one session, as an Enhanced CD's audio then data,
+has them in @samp{REM SESSION} lines, which IsoBuster began and Redump's
+dumpers also write: each before its session's first track, numbered
+from @samp{01}, which is the same as none. Between two sessions the
+disc has the first one's lead-out, 6750 sectors after the first session
+and 2250 after a later one, the next one's lead-in, 4500 sectors, and
+its first track's pregap, 150 sectors. When the new session's first
+track is in a file that begins after its @samp{REM SESSION}, as with a
+file a track, no file holds those: @samp{REM LEAD-OUT} (before the
+@samp{REM SESSION}), @samp{REM LEAD-IN} and @samp{REM PREGAP} (after
+it) give their lengths if they are not those, and the pregap is silence
+unless the track's file has it (an @samp{INDEX 00}). A @samp{PREGAP} of
+the track's own is used in place of a @samp{REM PREGAP}. When the session
+is in the same file as the one before, as with one file for the disc,
+the file holds them all, whatever those lines say, and a
+@samp{REM LEAD-OUT} after the last track is where the disc ends in it. @code{cdio_get_last_session} gives the first
+track of the last session.
+
 The following is an attempt to describe the subset of the @file{.cue}
 file syntax used in @value{libcdio} and vcdimager in an EBNF-like
 notation:
@@ -869,6 +887,11 @@ notation:
 <track-type> ::= "AUDIO" | "MODE1/2048" | "MODE1/2352"
                | "MODE2/2048" | "MODE2/2324" | "MODE2/2336"
                | "MODE2/2352"
+
+<session-line> ::= "REM SESSION" <number> <EOL>
+                 | "REM LEAD-OUT" <msf> <EOL>
+                 | "REM LEAD-IN" <msf> <EOL>
+                 | "REM PREGAP" <msf> <EOL>
 
 <comment-line> ::= "REM" *<char> <EOL>
 @end cartouche

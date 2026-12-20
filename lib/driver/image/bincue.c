@@ -124,6 +124,9 @@ typedef struct {
   int               i_extents;
   CdioDataSource_t *files[BINCUE_MAX_EXTENTS]; /* one a FILE, owned here */
   int               i_files;
+  /* The first track of the last session (REM SESSION), as an index in
+     tocent[]: 0 for a disc of one session. */
+  int               i_last_session_track;
 } _bincue_private_t;
 
 /* The BIN/CUE driver's own part of @p_env, which is the start of it. */
@@ -379,7 +382,50 @@ get_disc_last_lsn_bincue (void *p_user_data)
   return (lsn_t)size;
 }
 
+/**
+  Get the LSN of the first track of the last session of the disc: a
+  CUE sheet's sessions are its REM SESSION lines. One without them, or
+  of one session, says nothing of sessions: unsupported, as before.
+*/
+static driver_return_code_t
+get_last_session_bincue (void *p_user_data, /*out*/ lsn_t *i_last_session)
+{
+  const _img_private_t *p_env = p_user_data;
+  const _bincue_private_t *p_bincue = bincue_private_const(p_env);
+
+  if (!p_env->gen.toc_init) return DRIVER_OP_ERROR;
+  if (0 == p_bincue->i_last_session_track) return DRIVER_OP_UNSUPPORTED;
+  *i_last_session =
+    cdio_lba_to_lsn(p_env->tocent[p_bincue->i_last_session_track].start_lba);
+  return DRIVER_OP_SUCCESS;
+}
+
 #define MAXLINE 4096            /* maximum line length + 1 */
+
+/* Between two sessions, a disc has the first one's lead-out (6750
+   sectors after the first session, 2250 after a later one) and the
+   next one's lead-in (4500), then its first track's pregap: what a
+   REM LEAD-OUT, REM LEAD-IN and REM PREGAP give when they are there. */
+#define BINCUE_FIRST_LEADOUT_SECTORS 6750
+#define BINCUE_LEADOUT_SECTORS       2250
+#define BINCUE_LEADIN_SECTORS        4500
+
+/* A REM line of CUE sheets' sessions: SESSION, LEAD-OUT, LEAD-IN or
+   PREGAP, which IsoBuster began and Redump's tools also write. */
+typedef enum {
+  REM_OTHER, REM_SESSION, REM_LEADOUT, REM_LEADIN, REM_PREGAP
+} rem_word_t;
+
+static rem_word_t
+rem_word(const char *psz_word)
+{
+  if (!psz_word)                             return REM_OTHER;
+  if (0 == strcmp("SESSION", psz_word))      return REM_SESSION;
+  if (0 == strcmp("LEAD-OUT", psz_word))     return REM_LEADOUT;
+  if (0 == strcmp("LEAD-IN", psz_word))      return REM_LEADIN;
+  if (0 == strcmp("PREGAP", psz_word))       return REM_PREGAP;
+  return REM_OTHER;
+}
 
 /* Where a whole 2352-byte frame's bytes are in a file holding only
    part of each: past the sync and header (16), and the XA sub-header
@@ -676,6 +722,48 @@ open_file(_img_private_t *cd, const char *psz_file,
   return true;
 }
 
+/* The gap before the first INDEX of @p_track, the first track of
+   session @i_session, in a FILE that began after its REM SESSION: no
+   FILE holds it. A POSTGAP of the track before is still in the session
+   before. The lead-out and lead-in, as REM LEAD-OUT and REM LEAD-IN give
+   them or the standard lengths, are no sectors: the FILE begins after
+   them, *pi_base. The pregap is silence: the track's own PREGAP, if it
+   has one (@b_pregap), else REM PREGAP's length, else the standard one
+   unless the FILE has it (an INDEX 00 first). */
+static bool
+session_gap(_img_private_t *cd, track_info_t *p_track, int i_session,
+            int i_index, lsn_t *pi_base, lsn_t *pi_silence,
+            int *pi_silence_track, lba_t i_leadout, lba_t i_leadin,
+            lba_t i_pregap, bool b_pregap, const char *psz_cue_name,
+            cdio_log_level_t log_level)
+{
+  lsn_t postgap = *pi_silence - (b_pregap ? (lsn_t) p_track->silence : 0);
+
+  if (i_leadout < 0)
+    i_leadout = 2 == i_session ? BINCUE_FIRST_LEADOUT_SECTORS
+      : BINCUE_LEADOUT_SECTORS;
+  if (i_leadin < 0)
+    i_leadin = BINCUE_LEADIN_SECTORS;
+  if (i_pregap < 0)
+    i_pregap = 0 == i_index ? 0 : CDIO_PREGAP_SECTORS;
+  if (i_leadout > CDIO_CD_MAX_LSN || i_leadin > CDIO_CD_MAX_LSN
+      || i_pregap > CDIO_CD_MAX_LSN) {
+    cdio_log(log_level, "%s: a gap before session %d longer than a disc",
+             psz_cue_name, i_session);
+    return false;
+  }
+  if (!add_silence_at_end(cd, postgap, psz_cue_name, log_level))
+    return false;
+  *pi_silence -= postgap;
+  *pi_base += postgap + (lsn_t) i_leadout + (lsn_t) i_leadin;
+  if (!b_pregap && i_pregap > 0) {
+    *pi_silence = (lsn_t) i_pregap;
+    *pi_silence_track = (int) (p_track - cd->tocent);
+    p_track->silence = i_pregap;
+  }
+  return true;
+}
+
 static bool
 parse_cuefile (_img_private_t *cd, const char *psz_cue_name)
 {
@@ -712,6 +800,21 @@ parse_cuefile (_img_private_t *cd, const char *psz_cue_name)
   lsn_t i_file_shift = 0;       /* silence put in it so far, in sectors */
   lsn_t i_silence = 0;          /* silence still to put: PREGAP, POSTGAP */
   int i_silence_track = -1;     /* the track whose PREGAP that is */
+  /* Sessions: a REM SESSION line begins one. Its first track's FILE
+     holds what is between it and the session before (their lead-out,
+     lead-in and pregap), as IsoBuster writes one FILE for the disc, if
+     the FILE began before the session; else no FILE does, as Redump's
+     tools write a FILE a track. */
+  int i_session = 1;            /* the session the tracks are in */
+  bool b_session_new = false;   /* its first track's INDEX 01 to come */
+  bool b_session_file = false;  /* a FILE began after its REM SESSION,
+                                   before its first track */
+  bool b_session_gap = false;   /* the gap before it is in place */
+  int i_session_track = -1;     /* its first track */
+  lba_t i_leadout = -1;         /* REM LEAD-OUT's MSF, if any */
+  lsn_t i_leadout_base = 0;     /* its FILE's first sector, then */
+  lba_t i_leadin = -1;          /* REM LEAD-IN's */
+  lba_t i_session_pregap = -1;  /* REM PREGAP's */
 
   if (NULL == psz_cue_name)
     return false;
@@ -745,9 +848,54 @@ parse_cuefile (_img_private_t *cd, const char *psz_cue_name)
 
     saveptr = NULL;
     if (NULL != (psz_keyword = strtok_r(psz_line, " \t\n\r", &saveptr))) {
-      /* REM remarks ... */
+      /* REM remarks ... and the sessions of a disc, which CUE sheets
+         have no word for: IsoBuster's REM SESSION, REM LEAD-OUT,
+         REM LEAD-IN and REM PREGAP. Lines that are not those, or not
+         where they could be, are remarks still. */
       if (0 == strcmp ("REM", psz_keyword)) {
-        ;
+        rem_word_t word =
+          rem_word(strtok_r(NULL, " \t\n\r", &saveptr));
+        if (REM_OTHER != word
+            && NULL != (psz_field = strtok_r(NULL, " \t\n\r", &saveptr))
+            && cd) {
+          if (REM_SESSION == word) {
+            int i_number = -1;
+            if (1 != sscanf(psz_field, "%d", &i_number)
+                || (i < 0 ? 1 != i_number
+                    : b_session_new || i_session + 1 != i_number))
+              cdio_warn("%s line %d: REM SESSION %s does not follow "
+                        "session %d: taken as a remark", psz_cue_name,
+                        i_line, psz_field, i_session);
+            else if (i >= 0) {
+              i_session = i_number;
+              b_session_new = true;
+              b_session_file = false;
+              b_session_gap = false;
+              i_session_track = -1;
+              i_leadin = -1;
+              i_session_pregap = -1;
+            }
+          } else {
+            lba_t sectors = cdio_mmssff_to_lba(psz_field);
+            if (CDIO_INVALID_LBA == sectors)
+              cdio_warn("%s line %d: REM %s with an invalid MSF %s: taken "
+                        "as a remark", psz_cue_name, i_line,
+                        REM_LEADOUT == word ? "LEAD-OUT"
+                        : REM_LEADIN == word ? "LEAD-IN" : "PREGAP",
+                        psz_field);
+            else if (REM_LEADOUT == word && i >= 0 && !b_session_new) {
+              /* The lead-out's length, if the next session is in a FILE
+                 of its own; else where it begins in the FILE, which
+                 holds it: the disc ends there if no session follows. */
+              i_leadout = sectors;
+              i_leadout_base = i_file_base + i_file_shift;
+            } else if (REM_LEADIN == word && b_session_new) {
+              i_leadin = sectors;
+            } else if (REM_PREGAP == word && b_session_new) {
+              i_session_pregap = sectors;
+            }
+          }
+        }
 
         /* global section */
         /* CATALOG ddddddddddddd */
@@ -930,6 +1078,9 @@ parse_cuefile (_img_private_t *cd, const char *psz_cue_name)
           }
           free(psz_file);
           psz_file = filename;
+          /* Before the session's first track: no FILE holds the gap. */
+          if (b_session_new && i_session_track < 0)
+            b_session_file = true;
           i_file_header = i_header;
           i_file_end = i_end;
           i_file_last_index = -1;
@@ -1002,6 +1153,8 @@ parse_cuefile (_img_private_t *cd, const char *psz_cue_name)
             this_track->filename    = strdup(psz_file);
             this_track->track_num   = cd->gen.i_tracks;
             this_track->num_indices = 0;
+            if (b_session_new && i_session_track < 0)
+              i_session_track = cd->gen.i_tracks;
             cd->gen.i_tracks++;
           }
           i++;
@@ -1353,6 +1506,15 @@ parse_cuefile (_img_private_t *cd, const char *psz_cue_name)
                 goto err_exit;
               }
               i_file_last_index = (lsn_t) lba;
+              if (b_session_new && b_session_file && !b_session_gap
+                  && i_session_track == cd->gen.i_tracks - 1) {
+                if (!session_gap(cd, this_track, i_session, start_index,
+                                 &i_file_base, &i_silence, &i_silence_track,
+                                 i_leadout, i_leadin, i_session_pregap,
+                                 b_pregap, psz_cue_name, log_level))
+                  goto err_exit;
+                b_session_gap = true;
+              }
               if (!add_extent(cd, cd->gen.i_tracks - 1, i_file_base,
                               (lsn_t) lba, i_file_header, b_file_swap,
                               &i_file_extent, &i_extent_track,
@@ -1377,6 +1539,13 @@ parse_cuefile (_img_private_t *cd, const char *psz_cue_name)
                   this_track->start_lba   = lba;
                 }
 
+                if (b_session_new
+                    && i_session_track == cd->gen.i_tracks - 1) {
+                  /* The new session has begun. */
+                  p_bincue->i_last_session_track = cd->gen.i_tracks - 1;
+                  b_session_new = false;
+                  i_leadout = -1;
+                }
                 if (cd->gen.i_tracks > 1) {
                   /* Figure out number of sectors for previous track */
                   track_info_t *prev_track=&(cd->tocent[cd->gen.i_tracks-2]);
@@ -1460,8 +1629,24 @@ parse_cuefile (_img_private_t *cd, const char *psz_cue_name)
   if (NULL != cd) {
     if (!psz_file || !end_file(cd, i_file_extent, i_file_end,
                                i_file_last_index, &i_file_base, psz_cue_name,
-                               log_level)
-        || !add_silence_at_end(cd, i_silence, psz_cue_name, log_level))
+                               log_level))
+      goto err_exit;
+    if (b_session_new) {
+      cdio_log(log_level, "%s: a REM SESSION without a track after it",
+               psz_cue_name);
+      goto err_exit;
+    }
+    /* A REM LEAD-OUT after the last track is where the lead-out begins
+       in the one FILE of the disc, which holds it: it is not the disc's.
+       With more FILEs it is a length, which nothing needs here. One that
+       is not after the last INDEX is a remark. */
+    if (i_leadout >= 0 && 1 == p_bincue->i_files) {
+      image_extent_t *e = &p_bincue->extents[p_bincue->i_extents - 1];
+      int64_t count = (int64_t) i_leadout_base + i_leadout - e->lsn;
+      if (count + e->rel > i_file_last_index && count < e->count)
+        e->count = (lsn_t) count;
+    }
+    if (!add_silence_at_end(cd, i_silence, psz_cue_name, log_level))
       goto err_exit;
     cd->gen.toc_init = true;
   }
@@ -1918,6 +2103,7 @@ cdio_open_cue (const char *psz_cue_name)
   _funcs.get_device_fd         = NULL;
   _funcs.get_devices           = cdio_get_devices_bincue;
   _funcs.get_disc_last_lsn     = get_disc_last_lsn_bincue;
+  _funcs.get_last_session      = get_last_session_bincue;
   _funcs.get_discmode          = _get_discmode_image;
   _funcs.get_drive_cap         = _get_drive_cap_image;
   _funcs.get_first_track_num   = _get_first_track_num_image;
