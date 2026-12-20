@@ -42,12 +42,19 @@
 #include <cdio/cdio.h>
 #include <cdio/mmc.h>
 #include <cdio/mmc_cmds.h>
+#include "../src/mmc-capabilities.h"
 
-static void 
-print_mode_sense (const char *psz_drive, const char *six_or_ten,
-		  const uint8_t buf[30])
+static bool
+print_mode_sense (const char *psz_drive, unsigned int cmd_len,
+                  const uint8_t *reply, size_t size)
 {
-  printf("-- Mode sense %s information for %s:\n", six_or_ten, psz_drive);
+  size_t len;
+  const uint8_t *buf = mmc_capabilities_page(reply, size, cmd_len, &len);
+
+  if (!buf)
+    return false;
+
+  printf("-- Mode sense %u information for %s:\n", cmd_len, psz_drive);
   if (buf[2] & 0x01) {
     printf("-- \tReads CD-R media.\n");
   }
@@ -108,10 +115,10 @@ print_mode_sense (const char *psz_drive, const char *six_or_ten,
   if (buf[4] & 0x80) {
     printf("-- \tSupports Buffer under-run free recording on CD-R/RW media.\n");
   }
-  if (buf[4] & 0x01) {
+  if (buf[5] & 0x01) {
     printf("-- \tCan read audio data with READ CD.\n");
   }
-  if (buf[4] & 0x02) {
+  if (buf[5] & 0x02) {
     printf("-- \tREAD CD data stream is accurate.\n");
   }
   if (buf[5] & 0x04) {
@@ -125,9 +132,6 @@ print_mode_sense (const char *psz_drive, const char *six_or_ten,
   }
   if (buf[5] & 0x20) {
     printf("-- \tReads ISRC information.\n");
-  }
-  if (buf[5] & 0x40) {
-    printf("-- \tReads ISRC informaton.\n");
   }
   if (buf[5] & 0x40) {
     printf("-- \tReads media catalog number (MCN also known as UPC).\n");
@@ -189,21 +193,27 @@ print_mode_sense (const char *psz_drive, const char *six_or_ten,
   if (buf[7] & 0x10) {
     printf("-- \tReads raw R-W subchannel information from lead in.\n");
   }
-  {
+  if (len >= 10) {
     const unsigned int i_speed_Kbs = CDIO_MMC_GETPOS_LEN16(buf,  8);
     printf("-- \tMaximum read speed is %d K bytes/sec (about %dX)\n", 
 	   i_speed_Kbs, i_speed_Kbs / 176) ;
   }
-  printf("-- \tNumber of Volume levels is %d\n",
-	 CDIO_MMC_GETPOS_LEN16(buf, 10));
-  printf("-- \tBuffers size for data is %d KB\n",
-	 CDIO_MMC_GETPOS_LEN16(buf, 12));
-  printf("-- \tCurrent read speed is %d KB\n",
-	 CDIO_MMC_GETPOS_LEN16(buf, 14));
-  printf("-- \tMaximum write speed is %d KB\n",
-	 CDIO_MMC_GETPOS_LEN16(buf, 18));
-  printf("-- \tCurrent write speed is %d KB\n",
-	 CDIO_MMC_GETPOS_LEN16(buf, 28));
+  if (len >= 12)
+    printf("-- \tNumber of Volume levels is %d\n",
+           CDIO_MMC_GETPOS_LEN16(buf, 10));
+  if (len >= 14)
+    printf("-- \tBuffers size for data is %d KB\n",
+           CDIO_MMC_GETPOS_LEN16(buf, 12));
+  if (len >= 16)
+    printf("-- \tCurrent read speed is %d KB\n",
+           CDIO_MMC_GETPOS_LEN16(buf, 14));
+  if (len >= 20)
+    printf("-- \tMaximum write speed is %d KB\n",
+           CDIO_MMC_GETPOS_LEN16(buf, 18));
+  if (len >= 30)
+    printf("-- \tCurrent write speed is %d KB\n",
+           CDIO_MMC_GETPOS_LEN16(buf, 28));
+  return true;
 }
 
 
@@ -220,18 +230,17 @@ main(int argc, const char *argv[])
     printf("-- Couldn't find CD\n");
     return 77;
   } else {
-    uint8_t buf[30] = { 0, };    /* Place to hold returned data */
+    uint8_t buf[MMC_CAPABILITIES_REPLY_SIZE] = { 0 };
     char *psz_cd = cdio_get_default_device(p_cdio);
-    if (DRIVER_OP_SUCCESS == mmc_mode_sense_6(p_cdio, buf, sizeof(buf),
-					      CDIO_MMC_CAPABILITIES_PAGE) ) {
-      print_mode_sense(psz_cd, "6", buf);
-    } else {
+    if (DRIVER_OP_SUCCESS != mmc_mode_sense_6(p_cdio, buf, sizeof(buf),
+                                              CDIO_MMC_CAPABILITIES_PAGE) ||
+        !print_mode_sense(psz_cd, 6, buf, sizeof(buf))) {
       printf("-- Couldn't get MODE_SENSE 6 data.\n");
     }
-    if (DRIVER_OP_SUCCESS == mmc_mode_sense_10(p_cdio, buf, sizeof(buf),
-					       CDIO_MMC_CAPABILITIES_PAGE) ) {
-      print_mode_sense(psz_cd, "10", buf);
-    } else {
+    memset(buf, 0, sizeof(buf));
+    if (DRIVER_OP_SUCCESS != mmc_mode_sense_10(p_cdio, buf, sizeof(buf),
+                                               CDIO_MMC_CAPABILITIES_PAGE) ||
+        !print_mode_sense(psz_cd, 10, buf, sizeof(buf))) {
       printf("-- Couldn't get MODE_SENSE 10 data.\n");
     }
     free(psz_cd);

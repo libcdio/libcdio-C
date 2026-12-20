@@ -18,7 +18,7 @@
 GETOPT_C = getopt.c getopt1.c
 check_programs =
 
-noinst_HEADERS = cddb.h getopt.h util.h
+noinst_HEADERS = cddb.h getopt.h mmc-capabilities.h util.h
 
 ####################################################
 # Things to make the utility/diagnostic programs
