@@ -145,6 +145,14 @@ main(int argc, const char *argv[])
       uint8_t *p_ioctl = calloc(TEST_BLOCKS, CDIO_CD_FRAMESIZE_RAW);
       uint8_t *p_mmc   = calloc(TEST_BLOCKS, CDIO_CD_FRAMESIZE_RAW);
 
+      if (NULL == p_ioctl || NULL == p_mmc) {
+          fprintf(stderr, "Out of memory\n");
+          free(p_ioctl);
+          free(p_mmc);
+          cdio_free_device_list(ppsz_drives);
+          return 1;
+      }
+
       rc = read_audio(ppsz_drives[0], "IOCTL", p_ioctl);
       if (0 == rc) rc = read_audio(ppsz_drives[0], "READ_CD", p_mmc);
       if (0 == rc && 0 != memcmp(p_ioctl, p_mmc,

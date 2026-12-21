@@ -753,9 +753,8 @@ CDIO_PUBLIC char *cdio_get_default_device_solaris(void);
 CDIO_PUBLIC char **cdio_get_devices_solaris(void);
 
 /**
-   Set up CD-ROM for reading using the Haiku driver. The
-   device_name is the some sort of device name, e.g.
-   /dev/disk/scsi/0/1/0/raw.
+   Set up CD-ROM for reading using the Haiku driver. psz_source is
+   the device name of the drive, e.g. /dev/disk/scsi/0/1/0/raw.
 
    @return the cdio object for subsequent operations.
    `NULL` on error or there is no Haiku driver.
@@ -763,8 +762,8 @@ CDIO_PUBLIC char **cdio_get_devices_solaris(void);
 CDIO_PUBLIC CdIo_t *cdio_open_haiku(const char *psz_source);
 
 /**
-   Set up CD-ROM for reading using the Haiku driver. The
-   device_name is the some sort of device name.
+   Set up CD-ROM for reading using the Haiku driver. psz_source is
+   the device name of the drive, e.g. /dev/disk/scsi/0/1/0/raw.
 
    The access mode can be "IOCTL" (the default: audio sectors are read
    using the B_SCSI_READ_CD ioctl), "READ_CD" (audio sectors are read

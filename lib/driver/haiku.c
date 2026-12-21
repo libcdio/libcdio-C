@@ -51,6 +51,7 @@
 
 #include <stdio.h>
 #include <stdlib.h>
+#include <limits.h>
 #include <errno.h>
 #include <unistd.h>
 #include <fcntl.h>
@@ -60,6 +61,10 @@
 
 #include <Drivers.h>
 #include <scsi.h>
+
+#ifndef PATH_MAX
+#define PATH_MAX 4096
+#endif
 
 /* Root of the device tree that is scanned for optical drives. */
 #define HAIKU_DISK_DEVICE_ROOT "/dev/disk"
@@ -83,6 +88,23 @@
 
 /* Number of audio frames transferred per B_SCSI_READ_CD request. */
 #define HAIKU_MAX_READ_CD_BLOCKS  32
+
+/* Return true for commands that read sectors. Their reply length is
+   fixed by the request, so a short transfer means that the end of the
+   buffer was not filled. */
+static bool
+is_sector_read_haiku(uint8_t opcode)
+{
+  switch (opcode) {
+  case CDIO_MMC_GPCMD_READ_10:
+  case CDIO_MMC_GPCMD_READ_12:
+  case CDIO_MMC_GPCMD_READ_CD:
+  case CDIO_MMC_GPCMD_READ_MSF:
+    return true;
+  default:
+    return false;
+  }
+}
 
 /* Big-endian fields of MMC replies. */
 static uint16_t
@@ -193,8 +215,6 @@ run_mmc_cmd_haiku(void *p_user_data, unsigned int i_timeout_ms,
   uint8_t sense[sizeof(p_env->gen.scsi_mmc_sense)];
   int i_try;
 
-  p_env->gen.scsi_mmc_sense_valid = 0;
-
   if (i_cdb > sizeof(cmd.command)) return DRIVER_OP_BAD_PARAMETER;
 
   /* A command fails with UNIT ATTENTION after a medium change or bus
@@ -203,13 +223,17 @@ run_mmc_cmd_haiku(void *p_user_data, unsigned int i_timeout_ms,
   for (i_try = 0; i_try < 2; i_try++) {
     uint8_t cam_status;
 
+    /* Do not keep the sense data of a first try that is retried. */
+    p_env->gen.scsi_mmc_sense_valid = 0;
+
     memset(&cmd, 0, sizeof(cmd));
     memset(sense, 0, sizeof(sense));
 
     memcpy(cmd.command, p_cdb->field, i_cdb);
     cmd.command_length = i_cdb;
     /* B_RAW_DEVICE_REPORT_RESIDUAL makes the driver return the number of
-       sense bytes actually received in sense_data_length. */
+       bytes actually transferred in data_length and the number of sense
+       bytes actually received in sense_data_length. */
     cmd.flags = B_RAW_DEVICE_REPORT_RESIDUAL;
     if (SCSI_MMC_DATA_READ == e_direction)
       cmd.flags |= B_RAW_DEVICE_DATA_IN;
@@ -230,10 +254,19 @@ run_mmc_cmd_haiku(void *p_user_data, unsigned int i_timeout_ms,
     cam_status = cmd.cam_status & HAIKU_CAM_STATUS_MASK;
     if (HAIKU_SCSI_STATUS_GOOD == cmd.scsi_status
         && (HAIKU_CAM_REQ_CMP == cam_status
-            /* A short transfer (less data than the allocation length)
-               is not an error. */
-            || HAIKU_CAM_DATA_RUN_ERR == cam_status))
+            || HAIKU_CAM_DATA_RUN_ERR == cam_status)) {
+      /* A short transfer (less data than the allocation length) is
+         fine for replies whose length varies, like READ TOC or MODE
+         SENSE, but not for sector reads: the end of the buffer would
+         still hold old data. */
+      if (SCSI_MMC_DATA_READ == e_direction && cmd.data_length < i_buf
+          && is_sector_read_haiku(p_cdb->field[0])) {
+        cdio_info("MMC command 0x%02x transferred only %lu of %u bytes",
+                  p_cdb->field[0], (unsigned long) cmd.data_length, i_buf);
+        return DRIVER_OP_ERROR;
+      }
       return DRIVER_OP_SUCCESS;
+    }
 
     /* Haiku may flag the sense data as valid without having received any
        (seen with ATAPI drives on AHCI), so check the length and the

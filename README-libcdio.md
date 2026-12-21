@@ -228,6 +228,17 @@ If you get a message like:
 because you have enable vcd-info and it is installed, then the only
 way I know how to get around is to use configure with --disable-shared.
 
+Haiku
+-----
+
+The Haiku driver is built automatically and needs no additional
+libraries. It finds drives through their raw devices below `/dev/disk`,
+e.g. `/dev/disk/scsi/0/1/0/raw`.
+
+In the default access mode, `IOCTL`, audio sectors are read with
+Haiku's `B_SCSI_READ_CD` ioctl. The `READ_CD` access mode reads them
+with MMC READ CD commands instead.
+
 OS Support
 -----------
 
