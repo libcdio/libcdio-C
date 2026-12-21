@@ -202,11 +202,13 @@ m_dep = cc.find_library('m', required: false)
 extra_deps = [m_dep]
 
 # The Microsoft C runtime defines snprintf, vsnprintf and others inline
-# in its headers, so look for them through the headers there.  Other
-# compilers keep autoconf's link-only check, which finds functions that
-# a header hides without a feature macro.
+# in its headers, so look for them through the headers on Windows: with
+# MinGW too, where a link-only check would take GCC's builtin strndup
+# for a function its C runtime may not have.  Other systems keep
+# autoconf's link-only check, which finds functions that a header hides
+# without a feature macro.
 function_check_prefix = ''
-if is_msvc
+if system == 'windows'
   function_check_prefix = '''
 #include <stdio.h>
 #include <stdlib.h>
@@ -216,6 +218,9 @@ if is_msvc
 #include <direct.h>
 #include <sys/stat.h>
 '''
+  if not is_msvc
+    function_check_prefix += '#include <unistd.h>\n#include <sys/time.h>\n'
+  endif
 endif
 
 foreach f : ['chdir', 'drand48', 'fseeko', 'fseeko64', 'ftruncate',
@@ -254,21 +259,31 @@ if has_tm_gmtoff
 endif
 
 # iconv (AM_ICONV).  The Visual Studio build converts with the Win32
-# MultiByteToWideChar API instead.
+# MultiByteToWideChar API instead, and so does a MinGW build without
+# iconv: the same conversions, for Joliet (UCS-2BE) and CD-Text
+# (ISO-8859-1, Shift-JIS).
+have_iconv = false
 if is_msvc
   iconv_dep = dependency('', required: false)
 else
   iconv_dep = dependency('iconv', required: false)
-  if not iconv_dep.found()
+  have_iconv = iconv_dep.found()
+  if not have_iconv
     # With prefer_static Meson searches library directories itself and
     # doesn't take the macOS SDK's libiconv, a stub (.tbd) for the system's
     # shared library: link it by name if that works
     iconv_dep = declare_dependency(link_args: '-liconv')
-    if not cc.has_function('iconv_open', prefix: '#include <iconv.h>',
-                           dependencies: iconv_dep)
+    have_iconv = cc.has_function('iconv_open', prefix: '#include <iconv.h>',
+                                 dependencies: iconv_dep)
+  endif
+  if not have_iconv
+    if system != 'windows'
       error('iconv not found')
     endif
+    iconv_dep = dependency('', required: false)
   endif
+endif
+if have_iconv
   conf.set('HAVE_ICONV', 1)
   iconv_const_test = '''
 #include <stdlib.h>
