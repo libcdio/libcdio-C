@@ -235,6 +235,7 @@ _lseek_bincue (void *p_user_data, off_t offset, int whence)
   p_bincue->pos.lba = 0;
   for (i_track=0; i_track<p_env->gen.i_tracks; i_track++) {
     track_info_t  *this_track;
+    off_t track_size;
 
     if (i_track > CDIO_CD_MAX_TRACKS) {
       cdio_warn ("Track number %d is too large; maximum track number is %d.", i_track, CDIO_CD_MAX_TRACKS);
@@ -242,16 +243,20 @@ _lseek_bincue (void *p_user_data, off_t offset, int whence)
     }
 
     this_track=&(p_env->tocent[i_track]);
+    track_size = (off_t) this_track->sec_count * this_track->datasize;
 
     p_bincue->pos.index = i_track;
-    if ( (this_track->sec_count*this_track->datasize) >= offset) {
+    /* Where a track ends the next one starts, with its own sector size;
+       the last one's end is the disc's, where there is nothing to read. */
+    if (track_size > offset
+        || (track_size == offset && i_track + 1 == p_env->gen.i_tracks)) {
       int blocks            = (int) (offset / this_track->datasize);
       int rem               = (int) (offset % this_track->datasize);
       p_bincue->pos.buff_offset = rem;
       p_bincue->pos.lba       += (lba_t) blocks;
       break;
     }
-    offset        -= this_track->sec_count*this_track->datasize;
+    offset        -= track_size;
     p_bincue->pos.lba += this_track->sec_count;
   }
 
@@ -261,7 +266,9 @@ _lseek_bincue (void *p_user_data, off_t offset, int whence)
   }
   (void) whence;
   /* Reads find the sector through the FILEs' runs of sectors. */
-  return find_extent(p_env, p_bincue->pos.lba) ? 0 : DRIVER_OP_ERROR;
+  return find_extent(p_env, p_bincue->pos.lba)
+    || p_bincue->pos.lba == get_disc_last_lsn_bincue(p_env)
+    ? 0 : DRIVER_OP_ERROR;
 }
 
 /**
@@ -1291,7 +1298,6 @@ _read_mode2_sector_bincue (void *p_user_data, void *data, lsn_t lsn,
   if (DRIVER_OP_SUCCESS != ret) return ret;
 
 
-  /* See NOTE above. */
   if (b_form2)
     memcpy (data, buf + CDIO_CD_SYNC_SIZE + CDIO_CD_HEADER_SIZE,
             M2RAW_SECTOR_SIZE);

@@ -398,7 +398,36 @@ check_sequential_reads(void)
     printf("Incorrect: cdio_read() past the end of the disc.\n");
     ret = 1;
   }
+  /* The end of the disc can be sought, with nothing to read there; past
+     it can't. */
+  if (cdio_lseek(p_cdio, 300 * frame, SEEK_SET) < 0
+      || cdio_read(p_cdio, buf, frame) != 0) {
+    printf("Incorrect: cdio_lseek() to the end of the disc.\n");
+    ret = 1;
+  }
+  if (cdio_lseek(p_cdio, 300 * frame + 1, SEEK_SET) >= 0) {
+    printf("Incorrect: cdio_lseek() past the end of the disc.\n");
+    ret = 1;
+  }
   cdio_destroy(p_cdio);
+
+  /* The start of a track is read with its own sector size, not that of
+     the track before. */
+  p_cdio = open_cue("FILE \"bincue-1.bin\" BINARY\n"
+                    "  TRACK 01 MODE1/2352\n"
+                    "    INDEX 01 00:00:00\n"
+                    "  TRACK 02 AUDIO\n"
+                    "    INDEX 01 00:02:00\n");
+  if (!p_cdio
+      || cdio_lseek(p_cdio, 150 * (off_t) CDIO_CD_FRAMESIZE, SEEK_SET) < 0
+      || cdio_read(p_cdio, buf, 2 * frame) != 2 * frame
+      || holds_sector(buf, frame, 150, "a track's start")
+      || holds_sector(buf + frame, frame, 151, "a track's start")) {
+    printf("Incorrect: cdio_read() from the start of an audio track after a "
+           "data track.\n");
+    ret = 1;
+  }
+  if (p_cdio) cdio_destroy(p_cdio);
   remove_files();
   return ret;
 }
