@@ -164,9 +164,9 @@ typedef enum {
                        listed before NRG, to make the code prefer
                        BIN/CUE over NRG when both exist. */
   DRIVER_NRG,     /**< Nero NRG format CD image. */
-  DRIVER_HAIKU,   /**< Haiku driver. Listed after the image drivers to
+  DRIVER_DEVICE,  /**< Is really a set of the hardware drivers */
+  DRIVER_HAIKU    /**< Haiku driver. Listed after #DRIVER_DEVICE to
                        keep the values of the older entries unchanged. */
-  DRIVER_DEVICE   /**< Is really a set of the above; should come last */
 } driver_id_t;
 
 /**

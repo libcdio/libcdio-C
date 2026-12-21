@@ -242,7 +242,21 @@ CdIo_driver_t CdIo_all_drivers[] = {
    NULL
   },
 
-  /* Must stay at the index given by its driver_id_t value. */
+  /* Placeholder: DRIVER_DEVICE stands for a set of drivers, but the
+     entries must stay at the index given by their driver_id_t value. */
+  {DRIVER_DEVICE,
+   0,
+   "Device",
+   "Any hardware driver",
+   &cdio_have_false,
+   NULL,
+   NULL,
+   NULL,
+   NULL,
+   NULL,
+   NULL
+  },
+
   {DRIVER_HAIKU,
    CDIO_SRC_IS_DEVICE_MASK|CDIO_SRC_IS_NATIVE_MASK|CDIO_SRC_IS_SCSI_MASK,
    "Haiku",
@@ -948,7 +962,8 @@ cdio_is_device(const char *psz_source, driver_id_t driver_id)
       }
     }
   }
-  if (driver_id < DRIVER_UNKNOWN || driver_id >= DRIVER_DEVICE ||
+  if (driver_id < DRIVER_UNKNOWN ||
+      driver_id >= sizeof(CdIo_all_drivers)/sizeof(CdIo_all_drivers[0]) ||
       CdIo_all_drivers[driver_id].is_device == NULL)
       return false;
   return (*CdIo_all_drivers[driver_id].is_device)(psz_source);
