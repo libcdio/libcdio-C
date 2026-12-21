@@ -355,6 +355,80 @@ check_bad_sessions(void)
   return ret;
 }
 
+/* EAC's placeholder for an Enhanced CD's data track it did not
+   extract, TRACK MODEx/2xxx with an INDEX 00 at the end of the last
+   FILE: dropped, with the lines after it, so the disc is its audio. A
+   TRACK or FILE after it is refused. */
+static int
+check_eac_data_placeholder(void)
+{
+  static const char *const after[] = {
+    "  TRACK 03 AUDIO\n    INDEX 01 00:00:00\n",
+    "FILE \"bincue-1.bin\" BINARY\n",
+  };
+  CdIo_t *p_cdio;
+  const char *psz_title;
+  char cue[512];
+  size_t k;
+  int ret = 0;
+
+  if (write_sectors("bincue-1.bin", 0, 300, RAW_LE, false)
+      || write_sectors("bincue-2.bin", 300, 200, RAW_LE, false))
+    return 1;
+  p_cdio = open_cue("FILE \"bincue-1.bin\" BINARY\n"
+                    "  TRACK 01 AUDIO\n"
+                    "    INDEX 01 00:00:00\n"
+                    "FILE \"bincue-2.bin\" BINARY\n"
+                    "  TRACK 02 AUDIO\n"
+                    "    TITLE \"Two\"\n"
+                    "    INDEX 01 00:00:00\n"
+                    "  TRACK 03 MODEx/2xxx\n"
+                    "    TITLE \"Data\"\n"
+                    "    FLAGS DCP\n"
+                    "    INDEX 00 00:02:50\n");
+  if (!p_cdio) {
+    printf("Incorrect: a sheet with EAC's MODEx/2xxx track doesn't open.\n");
+    remove_files();
+    return 1;
+  }
+  psz_title = cdtext_get_const(cdio_get_cdtext(p_cdio), CDTEXT_FIELD_TITLE,
+                               2);
+  if (cdio_get_num_tracks(p_cdio) != 2
+      || cdio_get_track_lsn(p_cdio, 2) != 300
+      || cdio_get_track_lsn(p_cdio, CDIO_CDROM_LEADOUT_TRACK) != 500
+      || cdio_get_discmode(p_cdio) != CDIO_DISC_MODE_CD_DA
+      || !psz_title || strcmp(psz_title, "Two")
+      || cdio_get_track_copy_permit(p_cdio, 2) != CDIO_TRACK_FLAG_FALSE) {
+    printf("Incorrect: EAC's MODEx/2xxx track: %d tracks, track 2 at %ld "
+           "titled %s, the lead-out at %ld; not 2, 300, Two and 500, "
+           "or its FLAGS or disc mode.\n",
+           (int) cdio_get_num_tracks(p_cdio),
+           (long) cdio_get_track_lsn(p_cdio, 2),
+           psz_title ? psz_title : "(none)",
+           (long) cdio_get_track_lsn(p_cdio, CDIO_CDROM_LEADOUT_TRACK));
+    ret = 1;
+  }
+  cdio_destroy(p_cdio);
+  for (k = 0; k < sizeof(after) / sizeof(after[0]); k++) {
+    snprintf(cue, sizeof(cue),
+             "FILE \"bincue-1.bin\" BINARY\n"
+             "  TRACK 01 AUDIO\n"
+             "    INDEX 01 00:00:00\n"
+             "  TRACK 02 MODEx/2xxx\n"
+             "    INDEX 00 00:04:00\n"
+             "%s", after[k]);
+    p_cdio = open_cue(cue);
+    if (p_cdio) {
+      printf("Incorrect: a sheet with a line after EAC's MODEx/2xxx "
+             "track opens: %s", after[k]);
+      cdio_destroy(p_cdio);
+      ret = 1;
+    }
+  }
+  remove_files();
+  return ret;
+}
+
 int
 main(int argc, const char *argv[])
 {
@@ -371,6 +445,8 @@ main(int argc, const char *argv[])
   if (check_postgap_before_session())
     ret = 1;
   if (check_bad_sessions())
+    ret = 1;
+  if (check_eac_data_placeholder())
     ret = 1;
   return ret;
 }
