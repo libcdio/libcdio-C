@@ -72,6 +72,7 @@ libcdio_sources = \
 	FreeBSD/freebsd_ioctl.c \
 	generic.h \
 	gnu_linux.c \
+	haiku.c \
 	image.h \
 	image/bincue.c \
 	image/cdrdao.c \

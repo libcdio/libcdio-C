@@ -559,6 +559,7 @@ extern "C" {
 
   driver_return_code_t close_tray_bsdi    (const char *psz_drive);
   CDIO_PRIVATE driver_return_code_t close_tray_freebsd (const char *psz_drive);
+  CDIO_PRIVATE driver_return_code_t close_tray_haiku   (const char *psz_drive);
   CDIO_PRIVATE driver_return_code_t close_tray_linux   (const char *psz_drive);
   CDIO_PRIVATE driver_return_code_t close_tray_netbsd  (const char *psz_drive);
   CDIO_PRIVATE driver_return_code_t close_tray_osx     (const char *psz_drive);
@@ -590,6 +591,10 @@ extern "C" {
   /** DEPRECATED: use cdio_have_driver().
     True if FreeBSD driver is available. */
   CDIO_PUBLIC bool cdio_have_freebsd (void);
+
+  /** DEPRECATED: use cdio_have_driver().
+    True if Haiku driver is available. */
+  CDIO_PUBLIC bool cdio_have_haiku   (void);
 
   /** DEPRECATED: use cdio_have_driver().
     True if GNU/Linux driver is available. */

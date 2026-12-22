@@ -545,6 +545,11 @@ case $host_os in
  	# LIBS="$LIBS -lcam"
   	cd_drivers="${cd_drivers}, NetBSD "
 	;;
+     haiku*)
+	AC_DEFINE([HAVE_HAIKU_CDROM], [1],
+                  [Define 1 if you have Haiku CD-ROM support])
+	cd_drivers="${cd_drivers}, Haiku "
+	;;
      *)
 	AC_MSG_WARN([Don't have OS CD-reading support for ${host_os}...])
 	AC_MSG_WARN([Will use generic support.])
@@ -579,6 +584,7 @@ AC_SUBST(DARWIN_PKG_LIB_HACK)
 AC_SUBST(HAVE_BSDI_CDROM)
 AC_SUBST(HAVE_DARWIN_CDROM)
 AC_SUBST(HAVE_FREEBSD_CDROM)
+AC_SUBST(HAVE_HAIKU_CDROM)
 AC_SUBST(HAVE_LINUX_CDROM)
 AC_SUBST(HAVE_LINUX_CDROM_GENERIC_COMMAND_TIMEOUT)
 AC_SUBST(HAVE_SOLARIS_CDROM)

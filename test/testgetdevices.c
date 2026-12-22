@@ -156,6 +156,17 @@ main(int argc, const char *argv[])
 		printf("-- Good! You have the OS/X driver installed.\n");
 	      }
 	  }
+	else if (0 == strncmp("Haiku", utsname.sysname, sizeof("Haiku")))
+	  {
+	    if (!cdio_have_driver(DRIVER_HAIKU))
+	      {
+		fprintf(stderr,
+			"You should have been able to get Haiku driver\n");
+		return 6;
+	      } else {
+		printf("-- Good! You have the Haiku driver installed.\n");
+	      }
+	  }
       }
   }
 #endif

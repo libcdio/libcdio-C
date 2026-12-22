@@ -62,6 +62,8 @@ int CdIo_last_driver = CDIO_DRIVER_UNINIT;
 const driver_id_t cdio_os_driver = DRIVER_AIX;
 #elif  defined(HAVE_FREEBSD_CDROM)
 const driver_id_t cdio_os_driver = DRIVER_FREEBSD;
+#elif  defined(HAVE_HAIKU_CDROM)
+const driver_id_t cdio_os_driver = DRIVER_HAIKU;
 #elif  defined(HAVE_LINUX_CDROM)
 const driver_id_t cdio_os_driver = DRIVER_LINUX;
 #elif  defined(HAVE_NETBSD_CDROM)
@@ -238,6 +240,34 @@ CdIo_driver_t CdIo_all_drivers[] = {
    NULL,
    &cdio_get_devices_nrg,
    NULL
+  },
+
+  /* Placeholder: DRIVER_DEVICE stands for a set of drivers, but the
+     entries must stay at the index given by their driver_id_t value. */
+  {DRIVER_DEVICE,
+   0,
+   "Device",
+   "Any hardware driver",
+   &cdio_have_false,
+   NULL,
+   NULL,
+   NULL,
+   NULL,
+   NULL,
+   NULL
+  },
+
+  {DRIVER_HAIKU,
+   CDIO_SRC_IS_DEVICE_MASK|CDIO_SRC_IS_NATIVE_MASK|CDIO_SRC_IS_SCSI_MASK,
+   "Haiku",
+   "Haiku ioctl and MMC driver",
+   &cdio_have_haiku,
+   &cdio_open_haiku,
+   &cdio_open_am_haiku,
+   &cdio_get_default_device_haiku,
+   &cdio_is_device_generic,
+   &cdio_get_devices_haiku,
+   &close_tray_haiku
   }
 
 };
@@ -256,6 +286,7 @@ const driver_id_t cdio_drivers[] = {
   DRIVER_SOLARIS,
   DRIVER_OSX,
   DRIVER_WIN32,
+  DRIVER_HAIKU,
   DRIVER_CDRDAO,
   DRIVER_BINCUE,
   DRIVER_NRG,
@@ -270,6 +301,7 @@ const driver_id_t cdio_device_drivers[] = {
   DRIVER_SOLARIS,
   DRIVER_OSX,
   DRIVER_WIN32,
+  DRIVER_HAIKU,
   DRIVER_UNKNOWN
 };
 
@@ -930,7 +962,8 @@ cdio_is_device(const char *psz_source, driver_id_t driver_id)
       }
     }
   }
-  if (driver_id < DRIVER_UNKNOWN || driver_id >= DRIVER_DEVICE ||
+  if (driver_id < DRIVER_UNKNOWN ||
+      driver_id >= sizeof(CdIo_all_drivers)/sizeof(CdIo_all_drivers[0]) ||
       CdIo_all_drivers[driver_id].is_device == NULL)
       return false;
   return (*CdIo_all_drivers[driver_id].is_device)(psz_source);
@@ -993,6 +1026,7 @@ cdio_open_am (const char *psz_orig_source, driver_id_t driver_id,
   case DRIVER_SOLARIS:
   case DRIVER_WIN32:
   case DRIVER_OSX:
+  case DRIVER_HAIKU:
   case DRIVER_NRG:
   case DRIVER_BINCUE:
   case DRIVER_CDRDAO:

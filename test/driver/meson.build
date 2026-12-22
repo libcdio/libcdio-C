@@ -10,6 +10,7 @@ driver_tests = {
   'cdtext': [],
   'freebsd': [],
   'gnu_linux': ['helper.c'],
+  'haiku': [],
   'logger': [],
   'mmc_read': [],
   'mmc_write': [],

@@ -387,6 +387,9 @@ elif system == 'freebsd' or system == 'dragonfly' or system == 'kfreebsd'
 elif system == 'netbsd' or system == 'openbsd'
   conf.set('HAVE_NETBSD_CDROM', 1)
   cd_drivers += 'NetBSD'
+elif system == 'haiku'
+  conf.set('HAVE_HAIKU_CDROM', 1)
+  cd_drivers += 'Haiku'
 else
   warning('Don\'t have OS CD-reading support for @0@; will use generic support.'.format(system))
 endif
