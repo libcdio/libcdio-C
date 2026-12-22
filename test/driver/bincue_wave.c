@@ -132,6 +132,7 @@ check_wave_headers(void)
     "  TRACK 01 AUDIO\n"
     "    INDEX 01 00:00:00\n";
   unsigned char head[sizeof(good)];
+  unsigned char other[sizeof(extensible)];
   unsigned char buf[CDIO_CD_FRAMESIZE_RAW];
   CdIo_t *p_cdio;
   int i, ret = 0;
@@ -175,6 +176,24 @@ check_wave_headers(void)
     p_cdio = open_cue(cue);
     if (p_cdio) {
       printf("Incorrect: a WAVE FILE opens: %s.\n", what);
+      cdio_destroy(p_cdio);
+      ret = 1;
+    }
+  }
+  /* The same, holding AC-3 rather than PCM; and FLAC's, whatever the
+     sheet and its name say. */
+  for (i = 0; i < 2; i++) {
+    memcpy(other, extensible, sizeof(other));
+    if (0 == i)
+      other[44] = 0x92;
+    else
+      memcpy(other, "fLaC", 4);
+    if (write_file("bincue-3.wav", other, sizeof(other), 0, 10, RAW_LE))
+      return 1;
+    p_cdio = open_cue(cue);
+    if (p_cdio) {
+      printf("Incorrect: a WAVE FILE opens: %s.\n",
+             0 == i ? "AC-3, by its SubFormat" : "FLAC");
       cdio_destroy(p_cdio);
       ret = 1;
     }

@@ -412,7 +412,10 @@ static bool
 wave_data_offset(const char *psz_name, off_t *offset, off_t *end,
                  cdio_log_level_t log_level)
 {
-  unsigned char head[24];
+  /* WAVE_FORMAT_EXTENSIBLE's SubFormat, a GUID, for PCM. */
+  static const unsigned char pcm[16] = {
+    1,0,0,0, 0,0, 0x10,0, 0x80,0, 0,0xAA,0,0x38,0x9B,0x71 };
+  unsigned char head[24], ext[24];
   bool ok = false, format = false;
   char *psz_dup = _cdio_strdup_fixpath(psz_name);
   FILE *fp = psz_dup ? CDIO_FOPEN(psz_dup, "rb") : NULL;
@@ -434,16 +437,22 @@ wave_data_offset(const char *psz_name, off_t *offset, off_t *end,
     uint32_t size = le32(head + 4);
     if (0 == memcmp(head, "fmt ", 4)) {
       if (size < 16 || fread(head + 8, 1, 16, fp) != 16) break;
-      /* PCM, or WAVE_FORMAT_EXTENSIBLE; 2 channels, 44100 Hz, 16 bits */
-      format = (head[8] == 1 || (head[8] == 0xFE && head[9] == 0xFF))
-        && head[10] == 2 && head[11] == 0 && le32(head + 12) == 44100
-        && head[22] == 16 && head[23] == 0;
+      size -= 16;
+      /* PCM, or WAVE_FORMAT_EXTENSIBLE, which says what it is 8 bytes
+         further on; 2 channels, 44100 Hz, 16 bits */
+      if (head[8] == 0xFE && head[9] == 0xFF && size >= sizeof(ext)) {
+        if (fread(ext, 1, sizeof(ext), fp) != sizeof(ext)) break;
+        size -= sizeof(ext);
+        format = 0 == memcmp(ext + 8, pcm, sizeof(pcm));
+      } else
+        format = head[8] == 1 && head[9] == 0;
+      format = format && head[10] == 2 && head[11] == 0
+        && le32(head + 12) == 44100 && head[22] == 16 && head[23] == 0;
       if (!format) {
         cdio_log(log_level, "%s: not CD audio (16-bit stereo PCM at "
                  "44.1 kHz)", psz_name);
         goto done;
       }
-      size -= 16;
     } else if (0 == memcmp(head, "data", 4)) {
       if (!format) {
         cdio_log(log_level, "%s: no format before the samples", psz_name);
