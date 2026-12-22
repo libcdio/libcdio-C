@@ -4,6 +4,7 @@ driver_test_c_args = ['-DDATA_DIR="@0@"'.format(test_data_dir)]
 driver_tests = {
   'abs_path': [],
   'bincue': ['helper.c'],
+  'bincue_files': ['bincue_helper.c'],
   'cdda': ['helper.c'],
   'cdrdao': ['helper.c'],
   'cdtext': [],

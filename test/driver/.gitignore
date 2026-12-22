@@ -8,6 +8,8 @@
 /abs_path
 /bincue
 /bincue
+/bincue_*.d
+/bincue_files
 /cdda
 /cdrdao
 /cdtext

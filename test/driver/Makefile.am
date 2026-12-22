@@ -24,6 +24,9 @@ abs_path_LDADD     = $(LIBCDIO_LIBS) $(LTLIBICONV)
 bincue_SOURCES   = helper.c bincue.c
 bincue_LDADD     = $(LIBCDIO_LIBS) $(LTLIBICONV)
 
+bincue_files_SOURCES = bincue_helper.c bincue_files.c
+bincue_files_LDADD = $(LIBCDIO_LIBS) $(LTLIBICONV)
+
 cdda_SOURCES     = helper.c cdda.c
 cdda_LDADD       = $(LIBCDIO_LIBS) $(LTLIBICONV)
 
@@ -59,7 +62,7 @@ solaris_LDADD    = $(LIBCDIO_LIBS) $(LTLIBICONV)
 win32_LDADD      = $(LIBCDIO_LIBS) $(LTLIBICONV)
 
 check_PROGRAMS   = \
-	abs_path bincue cdda cdrdao cdtext freebsd gnu_linux \
+	abs_path bincue bincue_files cdda cdrdao cdtext freebsd gnu_linux \
 	logger mmc_read mmc_write nrg \
 	osx realpath solaris track win32
 
@@ -67,6 +70,7 @@ TESTS = $(check_PROGRAMS)
 
 EXTRA_DIST = \
 	bincue.c \
+	bincue_helper.h \
 	helper.c    \
 	helper.h    \
 	cdrdao.c \
@@ -77,6 +81,10 @@ EXTRA_DIST = \
 MOSTLYCLEANFILES = \
 	$(check_PROGRAMS) \
 	core core.* *.dump cdda-orig.wav cdda-try.wav *.raw
+
+#: the directories the BIN/CUE tests write their files in
+clean-local:
+	rm -rf bincue_*.d
 
 #: run regression tests. "test" is the same thing as "check"
 test: check-am
