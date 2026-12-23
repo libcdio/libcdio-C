@@ -151,14 +151,17 @@ cdio_generic_init (void *user_data, int open_flags)
 
 /**
    Reads a single form1 sector from cd device into data starting
-   from lsn.
+   from lsn. Returns 0 if no error.
  */
-int
+driver_return_code_t
 cdio_generic_read_form1_sector (void * user_data, void *data, lsn_t lsn)
 {
   if (0 > cdio_generic_lseek(user_data, CDIO_CD_FRAMESIZE*lsn, SEEK_SET))
     return DRIVER_OP_ERROR;
-  return cdio_generic_read(user_data, data, CDIO_CD_FRAMESIZE);
+  if (CDIO_CD_FRAMESIZE
+      != cdio_generic_read(user_data, data, CDIO_CD_FRAMESIZE))
+    return DRIVER_OP_ERROR;
+  return DRIVER_OP_SUCCESS;
 }
 
 /**

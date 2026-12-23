@@ -135,7 +135,7 @@ read_mode2_sector_freebsd_ioctl (_img_private_t *p_env, void *data, lsn_t lsn,
   int retval;
 
   if ( !b_form2 )
-    return cdio_generic_read_form1_sector (p_env, buf, lsn);
+    return cdio_generic_read_form1_sector (p_env, data, lsn);
 
   if ( (retval = read_audio_sectors_freebsd_ioctl (p_env, buf, lsn, 1)) )
     return retval;

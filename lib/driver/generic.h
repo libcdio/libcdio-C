@@ -142,8 +142,8 @@ extern "C" {
     Reads a single form1 sector from cd device into data starting
     from lsn. Returns 0 if no error.
   */
-  CDIO_PRIVATE int cdio_generic_read_form1_sector (void * user_data, void *data,
-                                      lsn_t lsn);
+  CDIO_PRIVATE driver_return_code_t
+  cdio_generic_read_form1_sector (void * user_data, void *data, lsn_t lsn);
 
   /**
     Release and free resources associated with stream or disk image.
