@@ -6,6 +6,7 @@ driver_tests = {
   'bincue': ['helper.c'],
   'bincue_files': ['bincue_helper.c'],
   'bincue_wave': ['bincue_helper.c'],
+  'bincue_gaps': ['bincue_helper.c'],
   'cdda': ['helper.c'],
   'cdrdao': ['helper.c'],
   'cdtext': [],
