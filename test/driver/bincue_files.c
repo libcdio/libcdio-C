@@ -95,7 +95,7 @@ check_files_gaps_appended(void)
 }
 
 /* Redump's: a FILE a track, each pregap at the start of its own track's
-   file; a Mode 1 data track first. */
+   file; a Mode 1 data track first, unquoted. */
 static int
 check_files_gaps_prepended(void)
 {
@@ -106,7 +106,7 @@ check_files_gaps_prepended(void)
   if (write_sectors("bincue-1.bin", 0, 300, RAW_LE, false)
       || write_sectors("bincue-2.bin", 300, 350, RAW_LE, false))
     return 1;
-  p_cdio = open_cue("FILE \"bincue-1.bin\" BINARY\n"
+  p_cdio = open_cue("FILE bincue-1.bin BINARY\n"
                     "  TRACK 01 MODE1/2352\n"
                     "    INDEX 01 00:00:00\n"
                     "FILE \"bincue-2.bin\" BINARY\n"
