@@ -565,6 +565,21 @@ iso9660_ifs_read_superblock (iso9660_t *p_iso,
 }
 
 /**
+  Is there a volume descriptor after the PVD? There always should be, if
+  only the terminator. The PVD alone fits any frame size; the sector
+  after it is where it should be only if p_iso's frame size is right.
+*/
+static bool
+have_vd_after_pvd (const iso9660_t *p_iso)
+{
+  iso9660_svd_t vd;
+
+  return ISO_BLOCKSIZE == iso9660_iso_seek_read (p_iso, &vd,
+						 ISO_PVD_SECTOR+1, 1)
+    && 0 == memcmp(vd.id, ISO_STANDARD_ID, strlen(ISO_STANDARD_ID));
+}
+
+/**
   Read the Super block of an ISO 9660 image but determine framesize
   and datastart and a possible additional offset. Generally here we are
   not reading an ISO 9660 image but a CD-Image which contains an ISO 9660
@@ -577,6 +592,9 @@ iso9660_ifs_fuzzy_read_superblock (iso9660_t *p_iso,
 {
   /* Got some work to do to find ISO_STANDARD_ID ("CD001") */
   unsigned int i;
+  const iso9660_t orig = *p_iso;
+  iso9660_t first;		/* The first PVD found, if b_first */
+  bool b_first = false;
 
   for (i=0; i<i_fuzz; i++) {
     unsigned int j;
@@ -603,7 +621,8 @@ iso9660_ifs_fuzzy_read_superblock (iso9660_t *p_iso,
 	p_iso->i_fuzzy_offset = 0;
 	if (0 == iso9660_seek_read_framesize (p_iso, frame, lsn, 1,
 					      p_iso->i_framesize)) {
-	  return false;
+	  /* Outside the image, but another try may not be. */
+	  continue;
 	}
 
 	/* The frame isn't NUL-terminated when the whole of it is read,
@@ -628,13 +647,29 @@ iso9660_ifs_fuzzy_read_superblock (iso9660_t *p_iso,
 	  if ( iso9660_ifs_read_pvd_loglevel(p_iso, &(p_iso->pvd),
 					     CDIO_LOG_DEBUG) ) {
 	    adjust_fuzzy_pvd(p_iso);
-	    iso9660_ifs_read_svds(p_iso, iso_extension_mask);
-	    return true;
+	    if (have_vd_after_pvd(p_iso)) {
+	      iso9660_ifs_read_svds(p_iso, iso_extension_mask);
+	      return true;
+	    }
+	    /* Probably the wrong frame size. Look for a better one. */
+	    if (!b_first) {
+	      first = *p_iso;
+	      b_first = true;
+	    }
+	    *p_iso = orig;
 	  }
 
+	  pvd = NULL;
 	}
       }
     }
+  }
+
+  /* Nothing better was found, so make do with the first. */
+  if (b_first) {
+    *p_iso = first;
+    iso9660_ifs_read_svds(p_iso, iso_extension_mask);
+    return true;
   }
   return false;
 }

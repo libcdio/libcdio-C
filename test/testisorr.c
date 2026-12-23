@@ -650,6 +650,78 @@ out:
   return ret;
 }
 
+/* A fuzzy open finds the frame size, and so the files, of joliet.iso
+   after i_shift empty frames; b_raw has it in raw Mode 1 frames. */
+static int
+check_fuzzy_shift(unsigned int i_shift, bool b_raw)
+{
+  const size_t i_framesize = b_raw ? CDIO_CD_FRAMESIZE_RAW : ISO_BLOCKSIZE;
+  const size_t i_data = b_raw ? CDIO_CD_SYNC_SIZE + CDIO_CD_HEADER_SIZE : 0;
+  uint8_t frame[CDIO_CD_FRAMESIZE_RAW] = {0};
+  char psz_tmp[64 + L_tmpnam];
+  CdioISO9660FileList_t *entries = NULL;
+  CdioListNode_t *entry;
+  iso9660_t *p_iso = NULL;
+  FILE *source = fopen(DATA_DIR "/joliet.iso", "rb");
+  FILE *temp;
+  unsigned int i;
+  int ret = 1;
+
+  if (!source)
+    return 1;
+  temp = open_temp(psz_tmp, "libcdio-rr-shift-XXXXXX");
+  if (!temp) {
+    fclose(source);
+    return 1;
+  }
+
+  for (i = 0; i < i_shift; i++)
+    if (fwrite(frame, 1, i_framesize, temp) != i_framesize)
+      goto out;
+  for (i = 0; fread(frame + i_data, 1, ISO_BLOCKSIZE, source)
+         == ISO_BLOCKSIZE; i++) {
+    if (b_raw) {
+      msf_t msf;
+      cdio_lsn_to_msf(i, &msf);
+      memset(frame + 1, 0xff, CDIO_CD_SYNC_SIZE - 2);
+      frame[12] = msf.m;
+      frame[13] = msf.s;
+      frame[14] = msf.f;
+      frame[15] = 1;
+    }
+    if (fwrite(frame, 1, i_framesize, temp) != i_framesize)
+      goto out;
+  }
+  if (fclose(temp) != 0) {
+    temp = NULL;
+    goto out;
+  }
+  temp = NULL;
+
+  p_iso = iso9660_open_fuzzy(psz_tmp, 20);
+  if (!p_iso)
+    goto out;
+  entries = iso9660_ifs_readdir(p_iso, "/");
+  if (!entries)
+    goto out;
+  _CDIO_LIST_FOREACH(entry, entries) {
+    const iso9660_stat_t *p_stat = _cdio_list_node_data(entry);
+    if (strcmp(p_stat->filename, "LIBCDIO") == 0)
+      ret = 0;
+  }
+
+out:
+  if (entries)
+    iso9660_filelist_free(entries);
+  if (p_iso)
+    iso9660_close(p_iso);
+  if (temp)
+    fclose(temp);
+  fclose(source);
+  remove(psz_tmp);
+  return ret;
+}
+
 /* Changes to multi_extent_8k.iso, whose one file has seven extents */
 enum multiextent_change {
   /* The name of the first extent cut to "M", and a NUL after the "M" in
@@ -892,6 +964,16 @@ main(int argc, const char *argv[])
   if (check_fuzzy_frame_without_nul() != 0) {
     fprintf(stderr, "Fuzzy open found a PVD in a frame without one\n");
     return 12;
+  }
+
+  {
+    unsigned int i;
+    for (i = 0; i < 20; i++)
+      if (check_fuzzy_shift(i / 2, i % 2) != 0) {
+        fprintf(stderr, "A fuzzy open didn't read an image after %u empty "
+                "%s frames\n", i / 2, i % 2 ? "raw" : "2048-byte");
+        return 17;
+      }
   }
 
   if (check_multiextent(MULTIEXTENT_NAME_LENGTH) != 0) {
