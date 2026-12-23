@@ -87,6 +87,24 @@ main(int argc, const char *argv[])
     } else {
       printf("-- joliet level 3, as expected.\n");
     }
+
+    /* A fuzzy open heeds the extension mask, too. */
+    iso9660_close(p_iso);
+    p_iso = iso9660_open_fuzzy_ext(ISO9660_IMAGE, ISO_EXTENSION_NONE, 5);
+    joliet_level = iso9660_ifs_get_joliet_level(p_iso);
+    if ( joliet_level != 0) {
+      printf("Expecting fuzzy joliet level to be 0, got %d\n", joliet_level);
+      exit(12);
+    }
+    iso9660_close(p_iso);
+    p_iso = iso9660_open_fuzzy_ext(ISO9660_IMAGE, ISO_EXTENSION_ALL, 5);
+    joliet_level = iso9660_ifs_get_joliet_level(p_iso);
+    if ( joliet_level != 3) {
+      printf("Expecting fuzzy joliet level to be 3, got %d\n", joliet_level);
+      exit(13);
+    } else {
+      printf("-- fuzzy joliet level 3, as expected.\n");
+    }
 #endif
 
     /* You make get different results looking up "/" versus "/." and the

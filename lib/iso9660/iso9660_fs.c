@@ -497,24 +497,25 @@ iso9660_ifs_read_pvd (const iso9660_t *p_iso, /*out*/ iso9660_pvd_t *p_pvd)
 
 
 /**
-  Read the Super block of an ISO 9660 image. This is the
-  Primary Volume Descriptor (PVD) and perhaps a Supplemental Volume
-  Descriptor if (Joliet) extensions are acceptable.
+  Read the Supplementary Volume Descriptors that follow the PVD of an
+  ISO 9660 image, for the Joliet extensions iso_extension_mask accepts.
+  Where the PVD is must be known already.
 */
-bool
-iso9660_ifs_read_superblock (iso9660_t *p_iso,
-			     iso_extension_mask_t iso_extension_mask)
+static void
+iso9660_ifs_read_svds (iso9660_t *p_iso,
+		       iso_extension_mask_t iso_extension_mask)
 {
   iso9660_svd_t p_svd;  /* Secondary volume descriptor. */
   int i;
-
-  if (!p_iso || !iso9660_ifs_read_pvd(p_iso, &(p_iso->pvd)))
-    return false;
 
   p_iso->u_joliet_level = 0;
 
   /* There may be multiple Secondary Volume Descriptors (e.g. El Torito + Joliet) */
   for (i=1; (0 != iso9660_iso_seek_read (p_iso, &p_svd, ISO_PVD_SECTOR+i, 1)); i++) {
+    /* Not a volume descriptor: don't go through the rest of the image,
+       as when a fuzzy open has guessed the wrong frame size. */
+    if (memcmp(p_svd.id, ISO_STANDARD_ID, strlen(ISO_STANDARD_ID)) != 0)
+      break;
     if (ISO_VD_END == from_711(p_svd.type) ) /* Last SVD */
       break;
     if ( ISO_VD_SUPPLEMENTARY == from_711(p_svd.type) ) {
@@ -545,7 +546,21 @@ iso9660_ifs_read_superblock (iso9660_t *p_iso,
       }
     }
   }
+}
 
+/**
+  Read the Super block of an ISO 9660 image. This is the
+  Primary Volume Descriptor (PVD) and perhaps a Supplemental Volume
+  Descriptor if (Joliet) extensions are acceptable.
+*/
+bool
+iso9660_ifs_read_superblock (iso9660_t *p_iso,
+			     iso_extension_mask_t iso_extension_mask)
+{
+  if (!p_iso || !iso9660_ifs_read_pvd(p_iso, &(p_iso->pvd)))
+    return false;
+
+  iso9660_ifs_read_svds(p_iso, iso_extension_mask);
   return true;
 }
 
@@ -613,6 +628,7 @@ iso9660_ifs_fuzzy_read_superblock (iso9660_t *p_iso,
 	  if ( iso9660_ifs_read_pvd_loglevel(p_iso, &(p_iso->pvd),
 					     CDIO_LOG_DEBUG) ) {
 	    adjust_fuzzy_pvd(p_iso);
+	    iso9660_ifs_read_svds(p_iso, iso_extension_mask);
 	    return true;
 	  }
 
