@@ -14,6 +14,7 @@ driver_tests = {
   'gnu_linux': ['helper.c'],
   'haiku': [],
   'logger': [],
+  'mmc_blocksize': [],
   'mmc_read': [],
   'mmc_timeout': [],
   'mmc_write': [],

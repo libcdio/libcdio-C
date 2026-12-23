@@ -358,7 +358,7 @@ mmc_read_data_sectors ( CdIo_t *p_cdio, void *p_buf,
                      false, /* return EDC ECC */
                      false, /* return C2 Error information */
                      0,     /* subchannel selection bits */
-                     ISO_BLOCKSIZE, /* blocksize*/
+                     i_blocksize, /* blocksize*/
                      i_blocks       /* Number of blocks. */);
 
 }

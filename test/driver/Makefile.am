@@ -53,6 +53,8 @@ haiku_LDADD      = $(LIBCDIO_LIBS) $(LTLIBICONV)
 
 logger_LDADD     = $(LIBCDIO_LIBS) $(LTLIBICONV)
 
+mmc_blocksize_LDADD = $(LIBCDIO_LIBS) $(LTLIBICONV)
+
 mmc_read_LDADD   = $(LIBCDIO_LIBS) $(LTLIBICONV)
 
 mmc_timeout_LDADD = $(LIBCDIO_LIBS) $(LTLIBICONV)
@@ -73,7 +75,7 @@ win32_LDADD      = $(LIBCDIO_LIBS) $(LTLIBICONV)
 
 check_PROGRAMS   = \
 	abs_path bincue bincue_gaps bincue_wave bincue_files cdda cdrdao cdtext freebsd gnu_linux \
-	haiku logger mmc_read mmc_timeout mmc_write nrg \
+	haiku logger mmc_blocksize mmc_read mmc_timeout mmc_write nrg \
 	osx realpath solaris track win32
 
 TESTS = $(check_PROGRAMS)

@@ -20,6 +20,7 @@
 /gnu_linux
 /haiku
 /logger
+/mmc_blocksize
 /mmc_read
 /mmc_timeout
 /mmc_write
