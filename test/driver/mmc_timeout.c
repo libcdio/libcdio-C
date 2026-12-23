@@ -11,6 +11,7 @@
 
 #include <cdio/cdio.h>
 #include <cdio/mmc_ll_cmds.h>
+#include <cdio/mmc_util.h>
 #include "../../lib/driver/cdio_private.h"
 
 static unsigned int i_timeout_seen;
@@ -46,8 +47,9 @@ main(void)
   /* 0 asks for the default timeout. */
   i_timeout_seen = 0;
   if (mmc_start_stop_unit(&cdio, true, false, 0, 0) != DRIVER_OP_SUCCESS
-      || i_timeout_seen == 0) {
-    fprintf(stderr, "Expected the default timeout, got 0\n");
+      || i_timeout_seen != mmc_timeout_ms) {
+    fprintf(stderr, "Expected the default timeout of %u ms, got %u\n",
+            (unsigned int) mmc_timeout_ms, i_timeout_seen);
     return 2;
   }
   return 0;
