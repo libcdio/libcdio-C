@@ -113,7 +113,7 @@ static int
 check_wave_headers(void)
 {
   enum { RIFF_ID = 0, FMT_ID = 12, FMT_SIZE = 16, CHANNELS = 22,
-         DATA_ID = 36 };
+         BLOCK_ALIGN = 32, DATA_ID = 36 };
   static const unsigned char good[] = {
     'R','I','F','F', 0,0,0,0, 'W','A','V','E',
     'f','m','t',' ', 16,0,0,0, 1,0, 2,0, 0x44,0xAC,0,0,
@@ -137,7 +137,7 @@ check_wave_headers(void)
   CdIo_t *p_cdio;
   int i, ret = 0;
 
-  for (i = 0; i < 6; i++) {
+  for (i = 0; i < 7; i++) {
     const char *what = NULL;
     size_t size = sizeof(good);
 
@@ -169,6 +169,10 @@ check_wave_headers(void)
       /* As a 32-bit long, -8: back to this chunk's start. */
       memcpy(head + DATA_ID, "LIST\xF8\xFF\xFF\xFF", 8);
       what = "a chunk of almost 4 GB before the samples";
+      break;
+    case 6:
+      head[BLOCK_ALIGN] = 8;
+      what = "8 bytes for each pair of 16-bit samples";
       break;
     }
     if (write_file("bincue-3.wav", head, size, 0, 3 == i ? 0 : 10, RAW_LE))

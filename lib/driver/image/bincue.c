@@ -439,7 +439,9 @@ wave_data_offset(const char *psz_name, off_t *offset, off_t *end,
       if (size < 16 || fread(head + 8, 1, 16, fp) != 16) break;
       size -= 16;
       /* PCM, or WAVE_FORMAT_EXTENSIBLE, which says what it is 8 bytes
-         further on; 2 channels, 44100 Hz, 16 bits */
+         further on; 2 channels, 44100 Hz, 4 bytes for each pair of
+         samples, 16 bits. The bytes a second and the extensible format's
+         valid bits don't change how the samples are read. */
       if (head[8] == 0xFE && head[9] == 0xFF && size >= sizeof(ext)) {
         if (fread(ext, 1, sizeof(ext), fp) != sizeof(ext)) break;
         size -= sizeof(ext);
@@ -447,7 +449,8 @@ wave_data_offset(const char *psz_name, off_t *offset, off_t *end,
       } else
         format = head[8] == 1 && head[9] == 0;
       format = format && head[10] == 2 && head[11] == 0
-        && le32(head + 12) == 44100 && head[22] == 16 && head[23] == 0;
+        && le32(head + 12) == 44100 && head[20] == 4 && head[21] == 0
+        && head[22] == 16 && head[23] == 0;
       if (!format) {
         cdio_log(log_level, "%s: not CD audio (16-bit stereo PCM at "
                  "44.1 kHz)", psz_name);
