@@ -68,6 +68,12 @@ char *get_track_isrc_mmc (const void *p_user_data, track_t i_track);
 
 CDIO_PRIVATE driver_return_code_t get_tray_status (const void *p_user_data);
 
+/**
+   Is i_blocksize the size of the user data in some kind of data sector:
+   CDIO_CD_FRAMESIZE, M2F2_SECTOR_SIZE or M2RAW_SECTOR_SIZE?
+ */
+CDIO_PRIVATE bool mmc_is_data_blocksize (uint16_t i_blocksize);
+
 /** Read just the user data part of some sort of data sector (via
     mmc_read_cd).
 

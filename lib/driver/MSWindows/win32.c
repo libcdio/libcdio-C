@@ -407,8 +407,14 @@ static driver_return_code_t
 read_data_sectors_win32 (void *p_user_data, void *p_buf, lsn_t i_lsn,
 			 uint16_t i_blocksize, uint32_t i_blocks)
 {
-  driver_return_code_t rc =
-    read_data_sectors_mmc(p_user_data, p_buf, i_lsn, i_blocksize, i_blocks);
+  driver_return_code_t rc;
+
+  /* Cooked mode would read from the wrong place with such a block size.
+     The return code doesn't tell: Windows refusing the MMC command gives
+     DRIVER_OP_BAD_PARAMETER too, and then cooked mode may work. */
+  if ( !mmc_is_data_blocksize(i_blocksize) ) return DRIVER_OP_BAD_PARAMETER;
+
+  rc = read_data_sectors_mmc(p_user_data, p_buf, i_lsn, i_blocksize, i_blocks);
   if ( DRIVER_OP_SUCCESS != rc  ) {
     /* Try using generic "cooked" mode. */
     return read_data_sectors_generic( p_user_data, p_buf, i_lsn,

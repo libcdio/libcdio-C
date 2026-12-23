@@ -764,6 +764,10 @@ driver_return_code_t mmc_audio_get_volume (CdIo_t *p_cdio,  /*out*/
              room for i_blocks of them.
       @param i_blocks number of blocks to read
 
+      @return DRIVER_OP_SUCCESS (0) if no error, DRIVER_OP_BAD_PARAMETER
+      if i_blocksize is none of the above, or another
+      driver_return_code_t on error.
+
   */
   CDIO_PUBLIC driver_return_code_t mmc_read_data_sectors ( CdIo_t *p_cdio, void *p_buf,
                                                lsn_t i_lsn,
