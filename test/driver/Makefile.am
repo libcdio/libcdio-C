@@ -55,6 +55,8 @@ logger_LDADD     = $(LIBCDIO_LIBS) $(LTLIBICONV)
 
 mmc_read_LDADD   = $(LIBCDIO_LIBS) $(LTLIBICONV)
 
+mmc_timeout_LDADD = $(LIBCDIO_LIBS) $(LTLIBICONV)
+
 mmc_write_LDADD  = $(LIBCDIO_LIBS) $(LTLIBICONV)
 
 nrg_SOURCES      = helper.c nrg.c
@@ -71,7 +73,7 @@ win32_LDADD      = $(LIBCDIO_LIBS) $(LTLIBICONV)
 
 check_PROGRAMS   = \
 	abs_path bincue bincue_gaps bincue_wave bincue_files cdda cdrdao cdtext freebsd gnu_linux \
-	haiku logger mmc_read mmc_write nrg \
+	haiku logger mmc_read mmc_timeout mmc_write nrg \
 	osx realpath solaris track win32
 
 TESTS = $(check_PROGRAMS)

@@ -451,6 +451,9 @@ mmc_set_speed(const CdIo_t *p_cdio, int i_Kbs_speed, unsigned int i_timeout_ms)
    @param b_immediate wait or don't wait for operation to complete
    @param power_condition Set CD-ROM to idle/standby/sleep. If nonzero,
           eject/load is ignored, so set to 0 if you want to eject or load.
+   @param i_timeout_ms value in milliseconds to use on timeout. Setting
+          to 0 uses the default time-out value stored in
+          mmc_timeout_ms.
 
     @see mmc_eject_media or mmc_close_tray
 */
@@ -465,6 +468,7 @@ mmc_start_stop_unit(const CdIo_t *p_cdio, bool b_eject, bool b_immediate,
   MMC_CMD_SETUP(CDIO_MMC_GPCMD_START_STOP_UNIT);
   /* this command doesn't have an allocation length in its CDB */
 
+  if (0 == i_timeout_ms) i_timeout_ms = mmc_timeout_ms;
   if (b_immediate) cdb.field[1] |= 1;
 
   if (power_condition)
@@ -476,7 +480,7 @@ mmc_start_stop_unit(const CdIo_t *p_cdio, bool b_eject, bool b_immediate,
       cdb.field[4] = 3; /* close tray for tray-type */
   }
 
-  return MMC_RUN_CMD(SCSI_MMC_DATA_WRITE, mmc_timeout_ms);
+  return MMC_RUN_CMD(SCSI_MMC_DATA_WRITE, i_timeout_ms);
 }
 
 /**
