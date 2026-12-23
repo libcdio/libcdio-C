@@ -13,6 +13,7 @@ driver_tests = {
   'haiku': [],
   'logger': [],
   'mmc_read': [],
+  'mmc_timeout': [],
   'mmc_write': [],
   'nrg': ['helper.c'],
   'osx': [],
