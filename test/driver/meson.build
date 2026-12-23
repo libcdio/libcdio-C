@@ -5,6 +5,7 @@ driver_tests = {
   'abs_path': [],
   'bincue': ['helper.c'],
   'bincue_files': ['bincue_helper.c'],
+  'bincue_wave': ['bincue_helper.c'],
   'cdda': ['helper.c'],
   'cdrdao': ['helper.c'],
   'cdtext': [],
