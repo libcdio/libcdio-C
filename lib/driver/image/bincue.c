@@ -603,7 +603,10 @@ add_extent(_img_private_t *cd, int i_track, lsn_t i_base, lsn_t i_rel,
     e->count     = *pi_silence;
     e->blocksize = CDIO_CD_FRAMESIZE_RAW;
     if (*pi_silence_track >= 0 && 0 == cd->tocent[*pi_silence_track].pregap)
-      cd->tocent[*pi_silence_track].pregap = cdio_lsn_to_lba(at);
+      /* After the POSTGAP of the track before, if it has one. */
+      cd->tocent[*pi_silence_track].pregap =
+        cdio_lsn_to_lba(at + *pi_silence
+                        - (lsn_t) cd->tocent[*pi_silence_track].silence);
     *pi_shift += *pi_silence;
     at += *pi_silence;
     *pi_silence = 0;

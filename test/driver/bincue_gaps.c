@@ -170,6 +170,51 @@ check_postgap_silence(void)
   return ret;
 }
 
+/* A POSTGAP and the next track's PREGAP, in a FILE holding both tracks:
+   the pregap begins after the POSTGAP, and the track before ends where
+   its sectors in the FILE do. */
+static int
+check_postgap_then_pregap(void)
+{
+  CdIo_t *p_cdio;
+  unsigned char buf[CDIO_CD_FRAMESIZE_RAW];
+  int ret = 0;
+
+  if (write_sectors("bincue-1.bin", 0, 300, RAW_LE, false))
+    return 1;
+  p_cdio = open_cue("FILE \"bincue-1.bin\" BINARY\n"
+                    "  TRACK 01 AUDIO\n"
+                    "    INDEX 01 00:00:00\n"
+                    "    POSTGAP 00:01:00\n"
+                    "  TRACK 02 AUDIO\n"
+                    "    PREGAP 00:00:20\n"
+                    "    INDEX 01 00:02:00\n");
+  if (!p_cdio) {
+    printf("Incorrect: a POSTGAP and then a PREGAP don't open.\n");
+    remove_files();
+    return 1;
+  }
+  if (cdio_get_track_pregap_lsn(p_cdio, 2) != 225
+      || cdio_get_track_lsn(p_cdio, 2) != 245
+      || cdio_get_track_lsn(p_cdio, CDIO_CDROM_LEADOUT_TRACK) != 395) {
+    printf("Incorrect: POSTGAP, PREGAP: track 2's pregap at %ld, its start "
+           "at %ld, the lead-out at %ld; not 225, 245 and 395.\n",
+           (long) cdio_get_track_pregap_lsn(p_cdio, 2),
+           (long) cdio_get_track_lsn(p_cdio, 2),
+           (long) cdio_get_track_lsn(p_cdio, CDIO_CDROM_LEADOUT_TRACK));
+    ret = 1;
+  }
+  if (DRIVER_OP_SUCCESS != cdio_read_audio_sectors(p_cdio, buf, 149, 1)
+      || holds_sector(buf, sizeof(buf), 149, "before both gaps")
+      || reads_silence(p_cdio, 150, 95, "POSTGAP and PREGAP")
+      || DRIVER_OP_SUCCESS != cdio_read_audio_sectors(p_cdio, buf, 245, 1)
+      || holds_sector(buf, sizeof(buf), 150, "after both gaps"))
+    ret = 1;
+  cdio_destroy(p_cdio);
+  remove_files();
+  return ret;
+}
+
 /* The map holds 400 runs: 4 tracks of open_runs() fill it, with 396
    FILEs. Refused when one more is needed: for the PREGAP of a fifth
    track, for its sectors, or for the last track's POSTGAP. */
@@ -221,6 +266,8 @@ main(int argc, const char *argv[])
   if (check_pregap_silence())
     ret = 1;
   if (check_postgap_silence())
+    ret = 1;
+  if (check_postgap_then_pregap())
     ret = 1;
   if (check_full_map())
     ret = 1;
