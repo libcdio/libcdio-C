@@ -340,6 +340,16 @@ get_tray_status (const void *p_user_data)
 }
 
 /**
+    Is i_blocksize the size of the user data in some kind of data sector?
+ */
+bool
+mmc_is_data_blocksize (uint16_t i_blocksize)
+{
+  return CDIO_CD_FRAMESIZE == i_blocksize || M2F2_SECTOR_SIZE == i_blocksize
+    || M2RAW_SECTOR_SIZE == i_blocksize;
+}
+
+/**
     Read sectors using SCSI-MMC GPCMD_READ_CD.
  */
 driver_return_code_t
@@ -347,6 +357,10 @@ mmc_read_data_sectors ( CdIo_t *p_cdio, void *p_buf,
                         lsn_t i_lsn,  uint16_t i_blocksize,
                         uint32_t i_blocks )
 {
+  /* The drive sends all of a sector's user data whatever we make room
+     for, so only take the sizes that data sectors have. */
+  if (!mmc_is_data_blocksize(i_blocksize)) return DRIVER_OP_BAD_PARAMETER;
+
   return mmc_read_cd(p_cdio,
                      p_buf, /* place to store data */
                      i_lsn, /* lsn */
@@ -358,7 +372,7 @@ mmc_read_data_sectors ( CdIo_t *p_cdio, void *p_buf,
                      false, /* return EDC ECC */
                      false, /* return C2 Error information */
                      0,     /* subchannel selection bits */
-                     ISO_BLOCKSIZE, /* blocksize*/
+                     i_blocksize, /* blocksize*/
                      i_blocks       /* Number of blocks. */);
 
 }

@@ -758,8 +758,15 @@ driver_return_code_t mmc_audio_get_volume (CdIo_t *p_cdio,  /*out*/
              to reserve space for the maximum, #M2RAW_SECTOR_SIZE.
 
       @param i_lsn sector to read
-      @param i_blocksize size of each block
+      @param i_blocksize size of each block: the user data in a sector
+             of the kind being read, #CDIO_CD_FRAMESIZE,
+             #M2RAW_SECTOR_SIZE, or #M2F2_SECTOR_SIZE. p_buf must have
+             room for i_blocks of them.
       @param i_blocks number of blocks to read
+
+      @return DRIVER_OP_SUCCESS (0) if no error, DRIVER_OP_BAD_PARAMETER
+      if i_blocksize is none of the above, or another
+      driver_return_code_t on error.
 
   */
   CDIO_PUBLIC driver_return_code_t mmc_read_data_sectors ( CdIo_t *p_cdio, void *p_buf,
