@@ -694,7 +694,11 @@ parse_cuefile (_img_private_t *cd, const char *psz_cue_name)
 
   /* The below declarations may be unique to this image-parse routine. */
   int start_index;
+  /* What the track has had: any INDEX, its INDEX 01, PREGAP, POSTGAP. */
+  bool b_index = false;
   bool b_first_index_for_track=false;
+  bool b_pregap = false;
+  bool b_postgap = false;
   char psz_raw[MAXLINE];        /* the line as read, before strtok_r */
   char *psz_file = NULL;        /* the current FILE */
   lsn_t i_file_base = 0;        /* LSN of its first sector */
@@ -969,6 +973,9 @@ parse_cuefile (_img_private_t *cd, const char *psz_cue_name)
         if (NULL != (psz_field = strtok_r(NULL, " \t\n\r", &saveptr))) {
           track_info_t  *this_track=NULL;
 
+          if (0 <= i && !b_first_index_for_track)
+            goto no_index_1;
+          b_index = b_first_index_for_track = b_pregap = b_postgap = false;
           if (cd) {
             if (cd->gen.i_tracks >= CDIO_CD_MAX_TRACKS) {
               cdio_log(log_level,
@@ -995,7 +1002,6 @@ parse_cuefile (_img_private_t *cd, const char *psz_cue_name)
             this_track->filename    = strdup(psz_file);
             this_track->track_num   = cd->gen.i_tracks;
             this_track->num_indices = 0;
-            b_first_index_for_track = false;
             cd->gen.i_tracks++;
           }
           i++;
@@ -1265,8 +1271,20 @@ parse_cuefile (_img_private_t *cd, const char *psz_cue_name)
       } else if (0 == strcmp("PREGAP", psz_keyword)
                  || 0 == strcmp("POSTGAP", psz_keyword)) {
         /* Silence no FILE holds, which the disc has: a PREGAP before
-           the track's first INDEX, a POSTGAP after its last. */
+           the track's first INDEX, a POSTGAP after its last, one each. */
         if (0 <= i) {
+          bool b_pre = 'R' == psz_keyword[1];
+          if (b_pre ? b_index || b_pregap || b_postgap
+              : !b_first_index_for_track || b_postgap) {
+            cdio_log(log_level, "%s line %d: a second %s in a track, or "
+                     "one %s", psz_cue_name, i_line, psz_keyword,
+                     b_pre ? "after an INDEX" : "before its INDEX 01");
+            goto err_exit;
+          }
+          if (b_pre)
+            b_pregap = true;
+          else
+            b_postgap = true;
           if (NULL != (psz_field = strtok_r(NULL, " \t\n\r", &saveptr))) {
             lba_t sectors = cdio_mmssff_to_lba (psz_field);
             if (CDIO_INVALID_LBA == sectors) {
@@ -1278,7 +1296,7 @@ parse_cuefile (_img_private_t *cd, const char *psz_cue_name)
             }
             if (cd) {
               i_silence += sectors;
-              if ('R' == psz_keyword[1]) {
+              if (b_pre) {
                 cd->tocent[i].silence = sectors;
                 i_silence_track = i;
               }
@@ -1314,6 +1332,12 @@ parse_cuefile (_img_private_t *cd, const char *psz_cue_name)
                        psz_field);
               goto err_exit;
             }
+            if (b_postgap) {
+              cdio_log(log_level, "%s line %d: an INDEX after its track's "
+                       "POSTGAP", psz_cue_name, i_line);
+              goto err_exit;
+            }
+            b_index = true;
             if (cd) {
 #ifdef FIXME
               cd->tocent[i].indexes[cd->tocent[i].nindex++] = lba;
@@ -1350,7 +1374,6 @@ parse_cuefile (_img_private_t *cd, const char *psz_cue_name)
                 if (!b_first_index_for_track) {
                   lba += CDIO_PREGAP_SECTORS;
                   cdio_lba_to_msf(lba, &(this_track->start_msf));
-                  b_first_index_for_track = true;
                   this_track->start_lba   = lba;
                 }
 
@@ -1391,8 +1414,10 @@ parse_cuefile (_img_private_t *cd, const char *psz_cue_name)
               default:
                 break;
               }
-            }
 #endif
+            }
+            if (1 == start_index)
+              b_first_index_for_track = true;
           } else {
             goto format_error;
           }
@@ -1429,6 +1454,8 @@ parse_cuefile (_img_private_t *cd, const char *psz_cue_name)
     cdio_log(log_level, "%s contains no tracks", psz_cue_name);
     goto err_exit;
   }
+  if (!b_first_index_for_track)
+    goto no_index_1;
 
   if (NULL != cd) {
     if (!psz_file || !end_file(cd, i_file_extent, i_file_end,
@@ -1446,6 +1473,11 @@ parse_cuefile (_img_private_t *cd, const char *psz_cue_name)
  format_error:
   cdio_log(log_level, "%s line %d after word %s",
            psz_cue_name, i_line, psz_keyword);
+  goto err_exit;
+
+ no_index_1:
+  cdio_log(log_level, "%s: track %d has no INDEX 01", psz_cue_name,
+           i_first_track + i);
   goto err_exit;
 
  in_global_section:

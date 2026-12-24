@@ -241,6 +241,79 @@ check_postgap_then_pregap(void)
   return ret;
 }
 
+/* CUE sheets with a gap where it can't be, or a track that starts
+   nowhere, all refused: each after a FILE line and "TRACK 01 AUDIO". */
+static int
+check_bad_gaps(void)
+{
+  static const struct {
+    const char *what;
+    const char *cue;
+  } bad[] = {
+    { "a PREGAP after an INDEX 01",
+      "    INDEX 01 00:00:00\n"
+      "    PREGAP 00:01:00\n" },
+    { "a PREGAP between an INDEX 00 and an INDEX 01",
+      "    INDEX 00 00:00:00\n"
+      "    PREGAP 00:01:00\n"
+      "    INDEX 01 00:01:00\n" },
+    { "a second PREGAP",
+      "    PREGAP 00:01:00\n"
+      "    PREGAP 00:01:00\n"
+      "    INDEX 01 00:00:00\n" },
+    { "a POSTGAP before an INDEX",
+      "    POSTGAP 00:01:00\n"
+      "    INDEX 01 00:00:00\n" },
+    { "a POSTGAP between an INDEX 00 and an INDEX 01",
+      "    INDEX 00 00:00:00\n"
+      "    POSTGAP 00:01:00\n"
+      "    INDEX 01 00:01:00\n" },
+    { "a second POSTGAP",
+      "    INDEX 01 00:00:00\n"
+      "    POSTGAP 00:01:00\n"
+      "    POSTGAP 00:01:00\n" },
+    { "an INDEX after a POSTGAP",
+      "    INDEX 01 00:00:00\n"
+      "    POSTGAP 00:01:00\n"
+      "    INDEX 02 00:01:00\n" },
+    { "a track without an INDEX 01",
+      "    INDEX 00 00:00:00\n"
+      "  TRACK 02 AUDIO\n"
+      "    INDEX 01 00:01:00\n" },
+    { "a last track without an INDEX 01",
+      "    INDEX 01 00:00:00\n"
+      "  TRACK 02 AUDIO\n"
+      "    INDEX 00 00:01:00\n" },
+    { "a track without an INDEX",
+      "  TRACK 02 AUDIO\n"
+      "    INDEX 01 00:00:00\n" },
+  };
+  unsigned int i;
+  int ret = 0;
+
+  if (write_sectors("bincue-1.bin", 0, 300, RAW_LE, false))
+    return 1;
+  for (i = 0; i < sizeof(bad) / sizeof(bad[0]); i++) {
+    char cue[512];
+    CdIo_t *p_cdio;
+    snprintf(cue, sizeof(cue), "FILE \"bincue-1.bin\" BINARY\n"
+             "  TRACK 01 AUDIO\n%s", bad[i].cue);
+    p_cdio = open_cue(cue);
+    if (p_cdio) {
+      printf("Incorrect: %s opens.\n", bad[i].what);
+      cdio_destroy(p_cdio);
+      ret = 1;
+    }
+    /* The same without opening the FILE. */
+    if (cdio_is_cuefile("bincue-files.cue")) {
+      printf("Incorrect: %s is a CUE sheet.\n", bad[i].what);
+      ret = 1;
+    }
+  }
+  remove_files();
+  return ret;
+}
+
 /* The map holds 400 runs: 4 tracks of open_runs() fill it, with 396
    FILEs. Refused when one more is needed: for the PREGAP of a fifth
    track, for its sectors, or for the last track's POSTGAP. */
@@ -294,6 +367,8 @@ main(int argc, const char *argv[])
   if (check_postgap_silence())
     ret = 1;
   if (check_postgap_then_pregap())
+    ret = 1;
+  if (check_bad_gaps())
     ret = 1;
   if (check_full_map())
     ret = 1;

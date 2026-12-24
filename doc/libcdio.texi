@@ -826,7 +826,8 @@ little-endian; a @samp{MOTOROLA} file holds big-endian samples; a
 @samp{MODE2/2048}, @samp{MODE2/2324} or @samp{MODE2/2336} track holds
 that many bytes a sector. @samp{PREGAP} and @samp{POSTGAP} are silence
 that no file holds: sectors of zeros before a track's first
-@samp{INDEX}, or after its last. A UTF-8 byte order mark before the
+@samp{INDEX}, or after its last, one of each at most. Every track has
+an @samp{INDEX 01}, where it starts. A UTF-8 byte order mark before the
 first line is skipped.
 
 The following is an attempt to describe the subset of the @file{.cue}
