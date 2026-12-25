@@ -300,6 +300,14 @@ repeat:
 	p_stat->rr.st_gid    = from_733(rr->u.PX.st_gid);
 	p_stat->rr.u_su_fields |= ISO_ROCK_SUF_PX;
 	break;
+      case SIG('P','N'):
+	/* POSIX device number */
+	if (rr->len < 4 + sizeof(rr->u.PN))
+	  goto out;
+	p_stat->rr.i_rdev_major = from_733(rr->u.PN.dev_high);
+	p_stat->rr.i_rdev_minor = from_733(rr->u.PN.dev_low);
+	p_stat->rr.u_su_fields |= ISO_ROCK_SUF_PN;
+	break;
       case SIG('S','L'):
 	{
 	  /* Symbolic link */

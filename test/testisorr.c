@@ -546,6 +546,47 @@ out:
   return ret;
 }
 
+static int
+check_device_number(iso9660_t *p_iso, const char *psz_path,
+                    uint32_t i_major, uint32_t i_minor)
+{
+  iso9660_stat_t *p_stat = iso9660_ifs_stat(p_iso, psz_path);
+  int ret = 1;
+
+  if (p_stat) {
+    if ((p_stat->rr.u_su_fields & ISO_ROCK_SUF_PN)
+        && p_stat->rr.i_rdev_major == i_major
+        && p_stat->rr.i_rdev_minor == i_minor)
+      ret = 0;
+    iso9660_stat_free(p_stat);
+  }
+  return ret;
+}
+
+static int
+check_device_numbers(void)
+{
+  iso9660_t *p_iso = iso9660_open_ext(ISO9660_IMAGE_RR, ISO_EXTENSION_ROCK_RIDGE);
+  iso9660_stat_t *p_stat;
+  int ret = 1;
+
+  if (!p_iso)
+    return 1;
+
+  if (check_device_number(p_iso, "/fd0", 2, 0) == 0
+      && check_device_number(p_iso, "/zero", 1, 5) == 0) {
+    p_stat = iso9660_ifs_stat(p_iso, "/COPYING");
+    if (p_stat) {
+      if (!(p_stat->rr.u_su_fields & ISO_ROCK_SUF_PN))
+        ret = 0;
+      iso9660_stat_free(p_stat);
+    }
+  }
+
+  iso9660_close(p_iso);
+  return ret;
+}
+
 /* Looking for an LSN goes past a directory that can't be read. */
 static int
 check_find_lsn_unreadable_directory(void)
@@ -997,6 +1038,11 @@ main(int argc, const char *argv[])
     return 16;
   }
 #endif
+
+  if (check_device_numbers() != 0) {
+    fprintf(stderr, "Rock Ridge device numbers were not read\n");
+    return 18;
+  }
 
   return 0;
 }
