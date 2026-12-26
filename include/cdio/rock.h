@@ -329,9 +329,14 @@ typedef struct iso_rock_statbuf_s {
                                          9660:9.5.6. */
   iso_rock_time_t effective;          /**< Effective time; See ISO 9660:9.5.7.
                                        */
-  uint32_t        i_rdev;             /**< the upper 16-bits is major device
-                                         number, the lower 16-bits is the
-                                         minor device number */
+  uint32_t        i_rdev_major;       /**< major device number, from the
+                                         Rock Ridge PN entry. Only valid
+                                         if ISO_ROCK_SUF_PN is set in
+                                         u_su_fields. */
+  uint32_t        i_rdev_minor;       /**< minor device number, from the
+                                         Rock Ridge PN entry. Only valid
+                                         if ISO_ROCK_SUF_PN is set in
+                                         u_su_fields. */
   uint32_t        u_su_fields;        /**< System Use field attributes */
 
 } iso_rock_statbuf_t;

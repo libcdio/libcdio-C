@@ -300,6 +300,22 @@ repeat:
 	p_stat->rr.st_gid    = from_733(rr->u.PX.st_gid);
 	p_stat->rr.u_su_fields |= ISO_ROCK_SUF_PX;
 	break;
+      case SIG('P','N'):
+	/* POSIX device number */
+	if (rr->len < 4 + sizeof(rr->u.PN))
+	  goto out;
+	{
+	  uint32_t i_high = from_733(rr->u.PN.dev_high);
+	  uint32_t i_low  = from_733(rr->u.PN.dev_low);
+	  if (0 == i_high && i_low > 0xff) {
+	    i_high = (i_low >> 8) & 0xfff;
+	    i_low  = (i_low & 0xff) | ((i_low >> 12) & 0xfff00);
+	  }
+	  p_stat->rr.i_rdev_major = i_high;
+	  p_stat->rr.i_rdev_minor = i_low;
+	}
+	p_stat->rr.u_su_fields |= ISO_ROCK_SUF_PN;
+	break;
       case SIG('S','L'):
 	{
 	  /* Symbolic link */
@@ -442,6 +458,15 @@ repeat:
 	  goto repeat;
       else
 	  cdio_warn("More than 64 consecutive Rock Ridge CEs detected");
+  }
+  if (p_stat->rr.u_su_fields & ISO_ROCK_SUF_PN) {
+    posix_mode_t i_type = p_stat->rr.st_mode & ISO_ROCK_IFMT;
+    if (!(p_stat->rr.u_su_fields & ISO_ROCK_SUF_PX)
+        || (i_type != ISO_ROCK_ISBLK && i_type != ISO_ROCK_ISCHR)) {
+      p_stat->rr.u_su_fields &= ~ISO_ROCK_SUF_PN;
+      p_stat->rr.i_rdev_major = 0;
+      p_stat->rr.i_rdev_minor = 0;
+    }
   }
   if (p_stat->rr.u_su_fields & ISO_ROCK_SUF_FORMAL)
     p_stat->rr.b3_rock = yep;
