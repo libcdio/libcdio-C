@@ -848,6 +848,12 @@ the file holds them all, whatever those lines say, and a
 @samp{REM LEAD-OUT} after the last track is where the disc ends in it. @code{cdio_get_last_session} gives the first
 track of the last session.
 
+EAC, ripping an Enhanced CD without its data track, writes that track
+as a last @samp{TRACK} of type @samp{MODEx/2xxx}, with an
+@samp{INDEX 00} at the end of the last file. No file holds it, so it is
+dropped with a warning, and the lines after it with it: the disc is its
+audio, which ends where the data track's @samp{INDEX 00} is.
+
 The following is an attempt to describe the subset of the @file{.cue}
 file syntax used in @value{libcdio} and vcdimager in an EBNF-like
 notation:
@@ -858,6 +864,7 @@ notation:
 @cartouche
 <cue-document> ::= [ <byte-order-mark> ] <file-line>
                    +( <track-expr> | <file-line> )
+                   [ <unextracted-data-track> ]
 
 <digit> ::= "0" | "1" ... "8" | "9"
 <number> ::= +<digit>
@@ -887,6 +894,10 @@ notation:
 <track-type> ::= "AUDIO" | "MODE1/2048" | "MODE1/2352"
                | "MODE2/2048" | "MODE2/2324" | "MODE2/2336"
                | "MODE2/2352"
+
+<unextracted-data-track> ::= "TRACK" <number> "MODEx/2xxx" <EOL>
+                             *( <flag-line> | <index-line>
+                                | <comment-line> )
 
 <session-line> ::= "REM SESSION" <number> <EOL>
                  | "REM LEAD-OUT" <msf> <EOL>
