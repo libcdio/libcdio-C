@@ -587,6 +587,142 @@ check_device_numbers(void)
   return ret;
 }
 
+static unsigned
+add_px_entry(uint8_t *p, uint32_t mode)
+{
+  p[0] = 'P';
+  p[1] = 'X';
+  p[2] = 36;
+  p[3] = 1;
+  put_733(p + 4, mode);
+  put_733(p + 12, 1);
+  put_733(p + 20, 0);
+  put_733(p + 28, 0);
+  return 36;
+}
+
+static unsigned
+add_pn_entry(uint8_t *p, uint32_t major, uint32_t minor)
+{
+  p[0] = 'P';
+  p[1] = 'N';
+  p[2] = 20;
+  p[3] = 1;
+  put_733(p + 4, major);
+  put_733(p + 12, minor);
+  return 20;
+}
+
+static int
+check_pn_flag(iso9660_t *p_iso, const char *psz_path, int i_expected)
+{
+  iso9660_stat_t *p_stat = iso9660_ifs_stat(p_iso, psz_path);
+  int ret = 1;
+
+  if (p_stat) {
+    int i_set = (p_stat->rr.u_su_fields & ISO_ROCK_SUF_PN) != 0;
+    if (i_set == i_expected
+        && (i_set || (0 == p_stat->rr.i_rdev_major
+                      && 0 == p_stat->rr.i_rdev_minor)))
+      ret = 0;
+    iso9660_stat_free(p_stat);
+  }
+  return ret;
+}
+
+static int
+check_pn_needs_device(void)
+{
+  uint8_t dir[ISO_BLOCKSIZE] = {0};
+  uint8_t su[64];
+  char psz_tmp[64 + L_tmpnam];
+  iso9660_t *p_iso = NULL;
+  unsigned offset = add_root_dots(dir);
+  unsigned len;
+  int ret = 1;
+
+  len = add_px_entry(su, ISO_ROCK_ISCHR | 0644);
+  len += add_pn_entry(su + len, 4, 7);
+  offset = add_su_record(dir, offset, 31, 0, 0, "A;1", 3, su, len);
+
+  len = add_px_entry(su, ISO_ROCK_ISREG | 0644);
+  len += add_pn_entry(su + len, 4, 7);
+  offset = add_su_record(dir, offset, 32, 0, 0, "B;1", 3, su, len);
+
+  len = add_pn_entry(su, 4, 7);
+  offset = add_su_record(dir, offset, 33, 0, 0, "C;1", 3, su, len);
+
+  len = add_pn_entry(su, 4, 7);
+  len += add_px_entry(su + len, ISO_ROCK_ISBLK | 0644);
+  offset = add_su_record(dir, offset, 34, 0, 0, "D;1", 3, su, len);
+
+  if (write_test_image(psz_tmp, "libcdio-rr-pn-XXXXXX", dir) != 0)
+    goto out;
+
+  p_iso = iso9660_open_ext(psz_tmp, ISO_EXTENSION_ALL);
+  if (!p_iso)
+    goto out;
+
+  if (check_pn_flag(p_iso, "/A;1", 1) == 0
+      && check_pn_flag(p_iso, "/B;1", 0) == 0
+      && check_pn_flag(p_iso, "/C;1", 0) == 0
+      && check_pn_flag(p_iso, "/D;1", 1) == 0)
+    ret = 0;
+
+out:
+  if (p_iso)
+    iso9660_close(p_iso);
+  remove(psz_tmp);
+  return ret;
+}
+
+static int
+check_pn_dev_t_encoding(void)
+{
+  uint8_t dir[ISO_BLOCKSIZE] = {0};
+  uint8_t su[64];
+  char psz_tmp[64 + L_tmpnam];
+  iso9660_t *p_iso = NULL;
+  unsigned offset = add_root_dots(dir);
+  unsigned len;
+  int ret = 1;
+
+  len = add_px_entry(su, ISO_ROCK_ISCHR | 0666);
+  len += add_pn_entry(su + len, 0, 259);
+  offset = add_su_record(dir, offset, 31, 0, 0, "A;1", 3, su, len);
+
+  len = add_px_entry(su, ISO_ROCK_ISBLK | 0660);
+  len += add_pn_entry(su + len, 0, 0x10082c);
+  offset = add_su_record(dir, offset, 32, 0, 0, "B;1", 3, su, len);
+
+  len = add_px_entry(su, ISO_ROCK_ISBLK | 0660);
+  len += add_pn_entry(su + len, 0, 5);
+  offset = add_su_record(dir, offset, 33, 0, 0, "C;1", 3, su, len);
+
+  len = add_px_entry(su, ISO_ROCK_ISCHR | 0666);
+  len += add_pn_entry(su + len, 1, 3);
+  offset = add_su_record(dir, offset, 34, 0, 0, "D;1", 3, su, len);
+
+  if (write_test_image(psz_tmp, "libcdio-rr-dev-XXXXXX", dir) != 0)
+    goto out;
+
+  p_iso = iso9660_open_ext(psz_tmp, ISO_EXTENSION_ALL);
+  if (!p_iso)
+    goto out;
+
+  if (check_device_number(p_iso, "/A;1", 1, 3) == 0
+      && check_device_number(p_iso, "/B;1", 8, 300) == 0
+      && check_device_number(p_iso, "/C;1", 0, 5) == 0
+      && check_device_number(p_iso, "/D;1", 1, 3) == 0)
+    ret = 0;
+
+out:
+  if (p_iso)
+    iso9660_close(p_iso);
+  remove(psz_tmp);
+  return ret;
+}
+
 /* Looking for an LSN goes past a directory that can't be read. */
 static int
 check_find_lsn_unreadable_directory(void)
@@ -1042,6 +1178,16 @@ main(int argc, const char *argv[])
   if (check_device_numbers() != 0) {
     fprintf(stderr, "Rock Ridge device numbers were not read\n");
     return 18;
+  }
+
+  if (check_pn_needs_device() != 0) {
+    fprintf(stderr, "A PN entry was accepted for a file that is not a device\n");
+    return 19;
+  }
+
+  if (check_pn_dev_t_encoding() != 0) {
+    fprintf(stderr, "A PN entry written as a dev_t was not decoded\n");
+    return 20;
   }
 
   return 0;
