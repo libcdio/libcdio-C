@@ -62,6 +62,18 @@ to_bcd(int i)
   return (uint8_t) ((i / 10) << 4 | i % 10);
 }
 
+static void
+swap_samples(uint8_t *p, size_t size)
+{
+  size_t i;
+
+  for (i = 0; i + 1 < size; i += 2) {
+    const uint8_t tmp = p[i];
+    p[i] = p[i + 1];
+    p[i + 1] = tmp;
+  }
+}
+
 /* Read the image of cdda-rw-raw.toc, opened from outside its directory */
 static int
 check_rw_raw(void)
@@ -81,6 +93,9 @@ check_rw_raw(void)
     return 1;
   }
   fclose(bin);
+  /* The samples in the file are big-endian, those read are not. */
+  for (lsn = 0; lsn < RW_RAW_SECTORS; lsn++)
+    swap_samples(image + lsn * RW_RAW_BLOCKSIZE, CDIO_CD_FRAMESIZE_RAW);
 
   p_cdio = cdio_open_cdrdao(toc_name);
   if (!p_cdio) {
@@ -934,6 +949,94 @@ check_several_files(void)
   return ret;
 }
 
+/* Raw audio is big-endian in cdrdao's files, unless SWAP says otherwise;
+   a WAVE file is not. Data and sub-channels are as they are. */
+static int
+check_byte_order(void)
+{
+  static const struct {
+    const char *name, *toc;
+    unsigned int skip;		/* bytes after each sector */
+    int wave, swapped;
+  } cases[] = {
+    { "FILE",      "TRACK AUDIO\nFILE \"cdrdao-order.bin\" 0\n", 0, 0, 1 },
+    { "AUDIOFILE", "TRACK AUDIO\nAUDIOFILE \"cdrdao-order.bin\" 0\n", 0, 0, 1 },
+    { "a length",  "TRACK AUDIO\nFILE \"cdrdao-order.bin\" 0 00:00:03\n",
+      0, 0, 1 },
+    { "SWAP", "TRACK AUDIO\nFILE \"cdrdao-order.bin\" SWAP 0\n", 0, 0, 0 },
+    { "DATAFILE",  "TRACK AUDIO\nDATAFILE \"cdrdao-order.bin\"\n", 0, 0, 1 },
+    { "RW_RAW", "TRACK AUDIO RW_RAW\nDATAFILE \"cdrdao-order.bin\"\n",
+      CDIO_CD_FRAMESIZE_SUB, 0, 1 },
+    { "a WAVE file", "TRACK AUDIO\nFILE \"cdrdao-order.bin\" 0\n", 0, 1, 0 },
+    { "data", "TRACK MODE1_RAW\nDATAFILE \"cdrdao-order.bin\"\n", 0, 0, 0 } };
+  static uint8_t image[3 * RW_RAW_BLOCKSIZE], want[sizeof(image)];
+  uint8_t buf[RW_RAW_BLOCKSIZE];
+  char text[200];
+  unsigned int i, j;
+  int ret = 0;
+
+  for (i = 0; i < sizeof(cases) / sizeof(cases[0]); i++) {
+    const size_t block = CDIO_CD_FRAMESIZE_RAW + cases[i].skip;
+    FILE *f = fopen("cdrdao-order.bin", "wb");
+    CdIo_t *p_cdio;
+
+    if (!f) {
+      fprintf(stderr, "Unable to create cdrdao-order.bin\n");
+      return 1;
+    }
+    for (j = 0; j < sizeof(image); j++)
+      image[j] = (uint8_t) (j * 7 + j / 256);
+    if (cases[i].wave) {
+      memcpy(image, "RIFF", 4);
+      memcpy(image + 8, "WAVE", 4);
+    }
+    fwrite(image, block, 3, f);
+    fclose(f);
+    memcpy(want, image, sizeof(image));
+    for (j = 0; cases[i].swapped && j < 3; j++)
+      swap_samples(want + j * block, CDIO_CD_FRAMESIZE_RAW);
+
+    snprintf(text, sizeof(text), "CD_DA\n%s", cases[i].toc);
+    p_cdio = open_toc(text);
+    if (!p_cdio) {
+      fprintf(stderr, "Incorrect: byte order: %s doesn't open.\n",
+              cases[i].name);
+      ret = 1;
+      continue;
+    }
+    for (j = 0; j < 3; j++)
+      if (DRIVER_OP_SUCCESS != cdio_read_audio_sector(p_cdio, buf, (lsn_t) j)
+          || memcmp(buf, want + j * block, CDIO_CD_FRAMESIZE_RAW)) {
+        fprintf(stderr, "Incorrect: byte order: %s, sector %u.\n",
+                cases[i].name, j);
+        ret = 1;
+      }
+    if (cases[i].skip
+        && (DRIVER_OP_SUCCESS
+            != cdio_read_audio_sectors_sub(p_cdio, buf, 1,
+                                           CDIO_READ_SUB_PW_RAW, 1)
+            || memcmp(buf, want + block, block))) {
+      fprintf(stderr, "Incorrect: byte order: %s, sub-channel.\n",
+              cases[i].name);
+      ret = 1;
+    }
+    /* From within a sample, and on from there. */
+    if (0 == cases[i].skip && strncmp(cases[i].toc, "TRACK MODE", 10)) {
+      const size_t at = CDIO_CD_FRAMESIZE_RAW + 5;
+      if (0 > cdio_lseek(p_cdio, (off_t) at, SEEK_SET)
+          || 4 != cdio_read(p_cdio, buf, 4) || 3 != cdio_read(p_cdio, buf + 4, 3)
+          || memcmp(buf, want + at, 7)) {
+        fprintf(stderr, "Incorrect: byte order: %s, cdio_read().\n",
+                cases[i].name);
+        ret = 1;
+      }
+    }
+    cdio_destroy(p_cdio);
+  }
+  remove("cdrdao-order.bin");
+  return ret;
+}
+
 /* CD-TEXT the way cdrdao read-toc writes it: a LANGUAGE_MAP and binary
    items (SIZE_INFO, TOC_INFO1, GENRE) in braces, over several lines */
 static int
@@ -1074,7 +1177,9 @@ main(int argc, const char *argv[])
     ret = 1;
   if (check_bad_datafile_length() || check_read_past_end())
     ret = 1;
-  if (check_several_files() || check_repeated_keywords() || check_cdrdao_cdtext())
+  if (check_several_files() || check_byte_order())
+    ret = 1;
+  if (check_repeated_keywords() || check_cdrdao_cdtext())
     ret = 1;
 #ifdef HAVE_CHDIR
       if (0 == chdir(DATA_DIR))

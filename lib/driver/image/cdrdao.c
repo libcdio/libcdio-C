@@ -84,6 +84,7 @@
 typedef struct {
   _img_private_t img;
   internal_position_t pos;    /* where _lseek_cdrdao() left _read_cdrdao() */
+  off_t         file_pos;     /* and where in the track's file that is */
   lsn_t         last_read_lsn; /* Last audio sector read, whose sub-channel
                                   cdio_audio_read_subchannel() returns */
 } _cdrdao_private_t;
@@ -155,6 +156,20 @@ _init_cdrdao (_img_private_t *env)
   return true;
 }
 
+/* The samples of a CD are little-endian: swap those of a file that has
+   them the other way round. */
+static void
+swap_samples (uint8_t *p, size_t size)
+{
+  size_t i;
+
+  for (i = 0; i + 1 < size; i += 2) {
+    const uint8_t tmp = p[i];
+    p[i] = p[i+1];
+    p[i+1] = tmp;
+  }
+}
+
 /**
   Reads into buf the next size bytes.
   Returns -1 on error.
@@ -209,8 +224,42 @@ _lseek_cdrdao (void *user_data, off_t offset, int whence)
     return -1;
   } else {
     real_offset += env->tocent[i].datastart;
+    p_cdrdao->file_pos = real_offset;
     return cdio_stream_seek(env->tocent[i].data_source, real_offset, whence);
   }
+}
+
+/* Read the next size bytes, up to a sector, of the track's file. */
+static ssize_t
+_read_file_cdrdao (_cdrdao_private_t *p_cdrdao, const track_info_t *this_track,
+		   char *buf, size_t size)
+{
+  const size_t odd = p_cdrdao->file_pos & 1;
+  uint8_t samples[CDIO_CD_FRAMESIZE_RAW + 2];
+  ssize_t got;
+
+  if (!this_track->big_endian) {
+    got = cdio_stream_read(this_track->data_source, buf, size, 1);
+  } else {
+    /* Whole samples, and of those the bytes asked for. */
+    if (odd && 0 != cdio_stream_seek(this_track->data_source,
+				     p_cdrdao->file_pos - 1, SEEK_SET))
+      return 0;
+    got = cdio_stream_read(this_track->data_source, samples,
+			   (odd + size + 1) & ~(size_t) 1, 1);
+    if (got <= (ssize_t) odd)
+      return 0;
+    swap_samples(samples, (size_t) got);
+    got -= (ssize_t) odd;
+    if (got > (ssize_t) size)
+      got = (ssize_t) size;
+    memcpy(buf, samples + odd, (size_t) got);
+    if (0 != cdio_stream_seek(this_track->data_source,
+			      p_cdrdao->file_pos + got, SEEK_SET))
+      return 0;
+  }
+  p_cdrdao->file_pos += got;
+  return got;
 }
 
 /**
@@ -238,7 +287,7 @@ _read_cdrdao (void *user_data, void *data, size_t size)
     if (rem <= 0)
       break;
     if (size <= (size_t) rem) {
-      this_size = cdio_stream_read(this_track->data_source, buf, size, 1);
+      this_size = _read_file_cdrdao(p_cdrdao, this_track, buf, size);
       final_size += this_size;
       memcpy (p, buf, this_size);
       break;
@@ -248,15 +297,15 @@ _read_cdrdao (void *user_data, void *data, size_t size)
     cdio_warn ("Reading across block boundaries not finished");
 
     size -= rem;
-    this_size = cdio_stream_read(this_track->data_source, buf, rem, 1);
+    this_size = _read_file_cdrdao(p_cdrdao, this_track, buf, rem);
     final_size += this_size;
     memcpy (p, buf, this_size);
     p += this_size;
-    cdio_stream_read(this_track->data_source, buf, rem, 1);
+    _read_file_cdrdao(p_cdrdao, this_track, buf, rem);
 
     /* Skip over stuff at end of this sector and the beginning of the next.
      */
-    cdio_stream_read(this_track->data_source, buf, skip_size, 1);
+    _read_file_cdrdao(p_cdrdao, this_track, buf, skip_size);
 
     /* Get ready to read another sector. */
     p_cdrdao->pos.buff_offset=0;
@@ -433,6 +482,23 @@ place_file_track (_img_private_t *cd, int i_track, lba_t i_start)
     p_track->data_lba  = p_track->start_lba;
   }
   cdio_lba_to_msf(p_track->start_lba, &p_track->start_msf);
+}
+
+/* cdrdao has raw audio big-endian, in a FILE and, as it writes audio with
+   sub-channel data, in a DATAFILE. A WAVE file is little-endian. */
+static void
+set_byte_order (track_info_t *p_track)
+{
+  char header[12];
+
+  p_track->big_endian = TRACK_FORMAT_AUDIO == p_track->track_format
+    && p_track->blocksize >= CDIO_CD_FRAMESIZE_RAW;
+  if (p_track->big_endian
+      && sizeof(header) == cdio_stream_read (p_track->data_source, header,
+					     sizeof(header), 1)
+      && 0 == memcmp (header, "RIFF", 4)
+      && 0 == memcmp (header + 8, "WAVE", 4))
+    p_track->big_endian = false;
 }
 
 static bool
@@ -882,7 +948,7 @@ parse_tocfile (_img_private_t *cd, const char *psz_cue_name)
       } else if (0 == strcmp ("ZERO", psz_keyword)) {
 	UNIMPLIMENTED_MSG;
 
-	/* [FILE|AUDIOFILE] "<filename>" <start-msf> [<length-msf>] */
+	/* [FILE|AUDIOFILE] "<filename>" [SWAP] <start-msf> [<length-msf>] */
       } else if (0 == strcmp ("FILE", psz_keyword)
 		 || 0 == strcmp ("AUDIOFILE", psz_keyword)) {
 	if (0 <= i_track) {
@@ -902,6 +968,7 @@ parse_tocfile (_img_private_t *cd, const char *psz_cue_name)
 		free(psz_filename);
 		goto err_exit;
 	      }
+	      set_byte_order (&cd->tocent[i_track]);
 	    } else {
 	      CdioDataSource_t *s = cdio_stdio_new (psz_filename);
 	      if (!s) {
@@ -916,7 +983,14 @@ parse_tocfile (_img_private_t *cd, const char *psz_cue_name)
 	    free(psz_filename);
 	  }
 
-	  if (NULL != (psz_field = strtok_r(NULL, " \t\n\r", &saveptr))) {
+	  psz_field = strtok_r(NULL, " \t\n\r", &saveptr);
+	  if (NULL != psz_field && 0 == strcmp ("SWAP", psz_field)) {
+	    /* The other byte order than cdrdao's own: little-endian */
+	    if (cd)
+	      cd->tocent[i_track].big_endian = false;
+	    psz_field = strtok_r(NULL, " \t\n\r", &saveptr);
+	  }
+	  if (NULL != psz_field) {
 	    /* Handle <start-msf> */
 	    const lba_t i_start = cdio_mmssff_to_lba (psz_field);
 	    if (CDIO_INVALID_LBA == i_start) {
@@ -978,6 +1052,7 @@ parse_tocfile (_img_private_t *cd, const char *psz_cue_name)
 		free(psz_dirname);
 		goto err_exit;
 	      }
+	      set_byte_order (&cd->tocent[i_track]);
 	    } else {
 	      CdioDataSource_t *s = cdio_stdio_new (psz_filename);
 	      if (!s) {
@@ -1254,6 +1329,9 @@ _read_block_cdrdao (const track_info_t *this_track, uint8_t *buf, lsn_t lsn)
   if (this_track->blocksize !=
       cdio_stream_read (this_track->data_source, buf, this_track->blocksize, 1))
     return DRIVER_OP_ERROR;
+  /* Not the sub-channel data after them */
+  if (this_track->big_endian)
+    swap_samples (buf, CDIO_CD_FRAMESIZE_RAW);
   return DRIVER_OP_SUCCESS;
 }
 
