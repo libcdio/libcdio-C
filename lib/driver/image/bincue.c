@@ -815,6 +815,9 @@ parse_cuefile (_img_private_t *cd, const char *psz_cue_name)
   lsn_t i_leadout_base = 0;     /* its FILE's first sector, then */
   lba_t i_leadin = -1;          /* REM LEAD-IN's */
   lba_t i_session_pregap = -1;  /* REM PREGAP's */
+  /* EAC's TRACK MODEx/2xxx, an Enhanced CD's data track it did not
+     extract: the lines after it are that track's, which is dropped. */
+  bool b_placeholder = false;
 
   if (NULL == psz_cue_name)
     return false;
@@ -848,6 +851,16 @@ parse_cuefile (_img_private_t *cd, const char *psz_cue_name)
 
     saveptr = NULL;
     if (NULL != (psz_keyword = strtok_r(psz_line, " \t\n\r", &saveptr))) {
+      if (b_placeholder) {
+        /* It is the last track, as EAC writes it. */
+        if (0 == strcmp("TRACK", psz_keyword)
+            || 0 == strcmp("FILE", psz_keyword)) {
+          cdio_log(log_level, "%s line %d: %s after a MODEx/2xxx track",
+                   psz_cue_name, i_line, psz_keyword);
+          goto err_exit;
+        }
+        continue;
+      }
       /* REM remarks ... and the sessions of a disc, which CUE sheets
          have no word for: IsoBuster's REM SESSION, REM LEAD-OUT,
          REM LEAD-IN and REM PREGAP. Lines that are not those, or not
@@ -1124,6 +1137,17 @@ parse_cuefile (_img_private_t *cd, const char *psz_cue_name)
         if (NULL != (psz_field = strtok_r(NULL, " \t\n\r", &saveptr))) {
           track_info_t  *this_track=NULL;
 
+          /* EAC's placeholder for an Enhanced CD's data track that it
+             did not extract: no FILE holds the track, so the disc is
+             its audio. */
+          if (0 == strcmp("MODEx/2xxx", psz_field)) {
+            if (cd)
+              cdio_warn("%s line %d: TRACK %d MODEx/2xxx, a data track "
+                        "that was not extracted: dropped", psz_cue_name,
+                        i_line, i_track);
+            b_placeholder = true;
+            continue;
+          }
           if (0 <= i && !b_first_index_for_track)
             goto no_index_1;
           b_index = b_first_index_for_track = b_pregap = b_postgap = false;
