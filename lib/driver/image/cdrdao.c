@@ -178,18 +178,29 @@ _lseek_cdrdao (void *user_data, off_t offset, int whence)
   p_cdrdao->pos.lba = 0;
   for (i=0; i<env->gen.i_tracks; i++) {
     track_info_t  *this_track=&(env->tocent[i]);
+    const off_t track_size =
+      (off_t) this_track->sec_count * this_track->datasize;
+
     p_cdrdao->pos.index = i;
-    if ( (this_track->sec_count*this_track->datasize) >= offset) {
+    /* Where a track ends the next one starts, but for the last. */
+    if (track_size > offset
+	|| (track_size == offset && i + 1 == env->gen.i_tracks)) {
       int blocks            = (int) (offset / this_track->datasize);
       int rem               = (int) (offset % this_track->datasize);
-      off_t block_offset    = blocks * this_track->blocksize;
+      off_t block_offset    = (off_t) blocks * this_track->blocksize;
+
+      /* Each track has its place in a file of its own. */
+      if (this_track->data_lba)
+	real_offset = this_track->offset
+	  + (off_t) (this_track->start_lba - this_track->data_lba)
+	  * this_track->blocksize;
       real_offset          += block_offset + rem;
       p_cdrdao->pos.buff_offset = rem;
       p_cdrdao->pos.lba        += (lba_t)blocks;
       break;
     }
-    real_offset   += this_track->sec_count*this_track->blocksize;
-    offset        -= this_track->sec_count*this_track->datasize;
+    real_offset   += (off_t) this_track->sec_count*this_track->blocksize;
+    offset        -= track_size;
     p_cdrdao->pos.lba += this_track->sec_count;
   }
 
@@ -293,7 +304,6 @@ get_disc_last_lsn_cdrdao (void *p_user_data)
 	     track of silence. */
 	  i_size = p_env->tocent[i_leadout-1].silence;
       } else {
-	  /* FIXME: this is only correct if there is one data source. */
 	  i_size = cdio_stream_stat(p_env->tocent[i_leadout-1].data_source)
 	      - p_env->tocent[i_leadout-1].offset;
       }
@@ -309,6 +319,13 @@ get_disc_last_lsn_cdrdao (void *p_user_data)
       /* Round up */
       i_size = (i_size / i_blocksize) + 1;
     }
+    /* That is from where the file's data begins, not the track. (Test
+       images may have a track that starts after the file's end.) */
+    if (p_env->tocent[i_leadout-1].data_lba
+	&& p_env->tocent[i_leadout-1].data_lba + i_size
+	   > p_env->tocent[i_leadout-1].start_lba)
+      i_size += p_env->tocent[i_leadout-1].data_lba
+	- p_env->tocent[i_leadout-1].start_lba;
   }
 
   i_size += p_env->tocent[i_leadout-1].start_lba;
@@ -354,6 +371,68 @@ skip_block (const char *psz_text, unsigned int *pi_nest)
       return false;
   }
   return true;
+}
+
+/* Where the data of track i_track, counted from 0, begins: where the
+   track before it ends. */
+static lba_t
+track_data_lba (_img_private_t *cd, int i_track)
+{
+  track_info_t *prev;
+
+  if (0 == i_track)
+    return CDIO_PREGAP_SECTORS;
+  prev = &cd->tocent[i_track-1];
+  if (0 == prev->sec_count && prev->data_source) {
+    /* No length: the previous track takes up the rest of its file */
+    const off_t i_size = cdio_stream_stat(prev->data_source) - prev->offset;
+
+    check_track_is_blocksize_multiple(prev->filename, i_track-1, i_size,
+				      prev->blocksize);
+    prev->sec_count = (int) ((prev->data_lba ? prev->data_lba
+			      : prev->start_lba)
+			     + (lba_t) (i_size / prev->blocksize)
+			     - prev->start_lba);
+  }
+  return prev->start_lba + prev->sec_count;
+}
+
+/* Place track i_track, whose data is i_start sectors into its FILE. */
+static void
+place_file_track (_img_private_t *cd, int i_track, lba_t i_start)
+{
+  track_info_t *p_track = &cd->tocent[i_track];
+  int i_first = i_track;	/* the first track of this file */
+
+  while (i_first > 0 && p_track->filename && cd->tocent[i_first-1].filename
+	 && 0 == strcmp(cd->tocent[i_first-1].filename, p_track->filename))
+    i_first--;
+
+  if (0 == i_first || i_first < i_track) {
+    /* One file for these tracks: they are as far from each other on the
+       disc as in the file. */
+    lba_t i_file = 0;		/* where in the file data_lba is */
+
+    p_track->data_lba = CDIO_PREGAP_SECTORS;
+    if (i_first < i_track) {
+      const track_info_t *p_first = &cd->tocent[i_first];
+      if (p_first->blocksize)
+	i_file = (lba_t) (p_first->offset / p_first->blocksize);
+      p_track->data_lba = p_first->data_lba;
+    }
+    p_track->offset    = (off_t) i_file * p_track->blocksize;
+    p_track->start_lba = p_track->data_lba + i_start - i_file;
+    /* A track without a length goes on to the next one. */
+    if (i_first < i_track && 0 == p_track[-1].sec_count
+	&& p_track->start_lba > p_track[-1].start_lba)
+      p_track[-1].sec_count = p_track->start_lba - p_track[-1].start_lba;
+  } else {
+    /* A file of its own: it comes after the track before. */
+    p_track->offset    = (off_t) i_start * p_track->blocksize;
+    p_track->start_lba = track_data_lba (cd, i_track);
+    p_track->data_lba  = p_track->start_lba;
+  }
+  cdio_lba_to_msf(p_track->start_lba, &p_track->start_msf);
 }
 
 static bool
@@ -839,21 +918,15 @@ parse_tocfile (_img_private_t *cd, const char *psz_cue_name)
 
 	  if (NULL != (psz_field = strtok_r(NULL, " \t\n\r", &saveptr))) {
 	    /* Handle <start-msf> */
-	    lba_t i_start_lba =
-	      cdio_lsn_to_lba(cdio_mmssff_to_lba (psz_field));
-	    if (CDIO_INVALID_LBA == i_start_lba) {
+	    const lba_t i_start = cdio_mmssff_to_lba (psz_field);
+	    if (CDIO_INVALID_LBA == i_start) {
 	      cdio_log(log_level, "%s line %d: invalid MSF string %s",
 		       psz_cue_name, i_line, psz_field);
 	      goto err_exit;
 	    }
 
-	    if (NULL != cd) {
-	      cd->tocent[i_track].start_lba = i_start_lba;
-	      cdio_lba_to_msf(i_start_lba, &(cd->tocent[i_track].start_msf));
-	      /* Track positions are file positions: the file starts
-		 with the sector at LSN 0 */
-	      cd->tocent[i_track].data_lba = CDIO_PREGAP_SECTORS;
-	    }
+	    if (NULL != cd)
+	      place_file_track (cd, i_track, i_start);
 	  }
 	  if (NULL != (psz_field = strtok_r(NULL, " \t\n\r", &saveptr))) {
 	    /* Handle <length-msf> */
@@ -864,9 +937,10 @@ parse_tocfile (_img_private_t *cd, const char *psz_cue_name)
 	      goto err_exit;
 	    }
 	    if (cd) {
-	      off_t i_size = cdio_stream_stat(cd->tocent[i_track].data_source);
+	      off_t i_size = cdio_stream_stat(cd->tocent[i_track].data_source)
+		- cd->tocent[i_track].offset;
 	      if (lba) {
-		if ( ((off_t) lba * cd->tocent[i_track].datasize) > i_size) {
+		if ( ((off_t) lba * cd->tocent[i_track].blocksize) > i_size) {
 		  cdio_log(log_level,
 			   "%s line %d: MSF length %s exceeds end of file",
 			   psz_cue_name, i_line, psz_field);
@@ -954,24 +1028,7 @@ parse_tocfile (_img_private_t *cd, const char *psz_cue_name)
 	      cd->tocent[i_track].sec_count = lba;
 	  }
 	  if (cd) {
-	    /* The track starts where the previous one ends */
-	    if (0 == i_track) {
-	      cd->tocent[i_track].start_lba = CDIO_PREGAP_SECTORS;
-	    } else if (cd->tocent[i_track-1].sec_count) {
-	      cd->tocent[i_track].start_lba = cd->tocent[i_track-1].start_lba +
-		cd->tocent[i_track-1].sec_count;
-	    } else {
-	      /* No length: the previous track takes up the rest of its file */
-	      const track_info_t *prev = &cd->tocent[i_track-1];
-	      uint16_t i_blocksize = prev->blocksize;
-	      off_t i_size = cdio_stream_stat(prev->data_source) - prev->offset;
-
-	      check_track_is_blocksize_multiple(prev->filename,
-						i_track-1, i_size, i_blocksize);
-	      cd->tocent[i_track].start_lba = (lba_t)
-		((prev->data_lba ? prev->data_lba : prev->start_lba) +
-		 (i_size / i_blocksize));
-	    }
+	    cd->tocent[i_track].start_lba = track_data_lba (cd, i_track);
 	    cd->tocent[i_track].data_lba = cd->tocent[i_track].start_lba;
 	    cdio_lba_to_msf(cd->tocent[i_track].start_lba,
 			    &(cd->tocent[i_track].start_msf));

@@ -837,6 +837,103 @@ check_repeated_keywords(void)
   return ret;
 }
 
+/* @count audio sectors, all bytes of each its number from @first on. */
+static int
+write_numbered(const char *name, int first, int count)
+{
+  FILE *f = fopen(name, "wb");
+  uint8_t buf[CDIO_CD_FRAMESIZE_RAW];
+  int i;
+
+  if (!f) {
+    fprintf(stderr, "Unable to create %s\n", name);
+    return 1;
+  }
+  for (i = 0; i < count; i++) {
+    memset(buf, first + i, sizeof(buf));
+    fwrite(buf, 1, sizeof(buf), f);
+  }
+  fclose(f);
+  return 0;
+}
+
+/* Tracks from several files follow each other on the disc, wherever in
+   their files they begin, and are read from their own file. */
+static int
+check_several_files(void)
+{
+  static const char *const toc[] = {
+    "FILE \"cdrdao-a.bin\" 0\n",            /* 10 sectors, 0 to 9 */
+    "FILE \"cdrdao-b.bin\" 00:00:05\n",     /* its 5 on, 15 to 29 */
+    "FILE \"cdrdao-b.bin\" 00:00:12\n",     /* its 12 on, 22 to 29 */
+    "FILE \"cdrdao-c.bin\" 0 00:00:08\nSTART 00:00:03\n" };
+  /* Sector n of the disc is number n, or n + 5 from file b on. */
+  static const lsn_t start[] = { 0, 10, 17, 28, 33 };
+  char text[400] = "CD_DA\n";
+  uint8_t buf[CDIO_CD_FRAMESIZE_RAW];
+  CdIo_t *p_cdio;
+  int i, ret = 0;
+
+  if (write_numbered("cdrdao-a.bin", 0, 10)
+      || write_numbered("cdrdao-b.bin", 10, 20)
+      || write_numbered("cdrdao-c.bin", 30, 10))
+    return 1;
+  for (i = 0; i < 4; i++) {
+    strcat(text, "TRACK AUDIO\n");
+    strcat(text, toc[i]);
+  }
+  p_cdio = open_toc(text);
+  if (!p_cdio) {
+    fprintf(stderr, "Incorrect: a TOC of several files doesn't open.\n");
+    ret = 1;
+    goto done;
+  }
+  for (i = 0; i < 5; i++) {
+    lsn_t lsn = cdio_get_track_lsn(p_cdio, i < 4 ? i + 1
+                                   : CDIO_CDROM_LEADOUT_TRACK);
+    if (start[i] != lsn) {
+      fprintf(stderr, "Incorrect: several files: track %d at %ld, not %ld.\n",
+              i + 1, (long) lsn, (long) start[i]);
+      ret = 1;
+    }
+  }
+  for (i = 0; i < 33; i++) {
+    const int want = i < 10 ? i : i + 5;
+    if (DRIVER_OP_SUCCESS != cdio_read_audio_sector(p_cdio, buf, i)
+        || want != buf[0] || want != buf[sizeof(buf) - 1]) {
+      fprintf(stderr, "Incorrect: several files: sector %d is %d, not %d.\n",
+              i, buf[0], want);
+      ret = 1;
+      break;
+    }
+  }
+  /* The second track's first bytes, through lseek() and read(). */
+  if (0 > cdio_lseek(p_cdio, 10 * CDIO_CD_FRAMESIZE_RAW + 1, SEEK_SET)) {
+    fprintf(stderr, "Incorrect: several files: no seek to track 2.\n");
+    ret = 1;
+  } else if (7 != cdio_read(p_cdio, buf, 7) || 15 != buf[0] || 15 != buf[6]) {
+    fprintf(stderr, "Incorrect: several files: track 2 reads %d.\n", buf[0]);
+    ret = 1;
+  }
+  cdio_destroy(p_cdio);
+
+  /* A pregap in the file, and no length: the disc ends where it does. */
+  p_cdio = open_toc("CD_DA\nTRACK AUDIO\nFILE \"cdrdao-a.bin\" 0\n"
+                    "START 00:00:03\n");
+  if (!p_cdio || 3 != cdio_get_track_lsn(p_cdio, 1)
+      || 10 != cdio_get_track_lsn(p_cdio, CDIO_CDROM_LEADOUT_TRACK)) {
+    fprintf(stderr, "Incorrect: the lead-out of a file with a pregap.\n");
+    ret = 1;
+  }
+  cdio_destroy(p_cdio);
+
+ done:
+  remove("cdrdao-a.bin");
+  remove("cdrdao-b.bin");
+  remove("cdrdao-c.bin");
+  return ret;
+}
+
 /* CD-TEXT the way cdrdao read-toc writes it: a LANGUAGE_MAP and binary
    items (SIZE_INFO, TOC_INFO1, GENRE) in braces, over several lines */
 static int
@@ -977,7 +1074,7 @@ main(int argc, const char *argv[])
     ret = 1;
   if (check_bad_datafile_length() || check_read_past_end())
     ret = 1;
-  if (check_repeated_keywords() || check_cdrdao_cdtext())
+  if (check_several_files() || check_repeated_keywords() || check_cdrdao_cdtext())
     ret = 1;
 #ifdef HAVE_CHDIR
       if (0 == chdir(DATA_DIR))
