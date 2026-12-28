@@ -37,6 +37,9 @@
     <ClCompile Include="..\lib\driver\MSWindows\aspi32.c">
       <Filter>Source Files\driver\win32</Filter>
     </ClCompile>
+    <ClCompile Include="..\lib\driver\image\audio_file.c">
+      <Filter>Source Files\image</Filter>
+    </ClCompile>
     <ClCompile Include="..\lib\driver\image\bincue.c">
       <Filter>Source Files\image</Filter>
     </ClCompile>

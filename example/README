@@ -49,6 +49,10 @@ eject.c:     A program eject a CD from a CD-ROM drive and then close the door
 
 extract.c:   Extract the full contents of either an UDF or ISO9660 image file.
 
+flac-decoder.c: A program to show giving libcdio a decoder, libFLAC, for
+	     the audio files a CUE sheet names. It writes a track to a
+	     WAVE file. It is built only if libFLAC is found.
+
 isofile.c:   A program to show using libiso9660 to extract a file from an
 	     ISO-9660 image.
 

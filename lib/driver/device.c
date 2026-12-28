@@ -330,6 +330,41 @@ cdio_driver_errmsg(driver_return_code_t drc)
   }
 }
 
+/* What cdio_register_audio_decoder() has added: more than there are
+   formats to rip a CD to. */
+static const cdio_audio_decoder_t *audio_decoders[32];
+static size_t i_audio_decoders = 0;
+
+const cdio_audio_decoder_t *
+cdio_get_audio_decoder(size_t i)
+{
+  return i < i_audio_decoders ? audio_decoders[i] : NULL;
+}
+
+/**
+  Add a decoder for the audio files of the disc images opened after this.
+
+  @see cdio/audio_decoder.h
+*/
+bool
+cdio_register_audio_decoder(const cdio_audio_decoder_t *p_decoder)
+{
+  size_t i;
+
+  if (!p_decoder || !p_decoder->name || !p_decoder->open || !p_decoder->read
+      || !p_decoder->seek || !p_decoder->close)
+    return false;
+  for (i = 0; i < i_audio_decoders; i++)
+    if (audio_decoders[i] == p_decoder) return true;
+  if (i == sizeof(audio_decoders) / sizeof(audio_decoders[0])) {
+    cdio_warn("too many audio decoders: %s not added", p_decoder->name);
+    return false;
+  }
+  audio_decoders[i] = p_decoder;
+  i_audio_decoders = i + 1;
+  return true;
+}
+
 static CdIo *
 scan_for_driver(const driver_id_t drivers[],
                 const char *psz_source, const char *access_mode)

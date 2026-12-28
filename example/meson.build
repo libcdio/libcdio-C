@@ -29,6 +29,12 @@ example_programs = {
   'udffile': [libudf_dep],
 }
 
+# Only this example uses libFLAC; the libraries do not.
+flac_dep = dependency('flac', required: false)
+if flac_dep.found()
+  example_programs += {'flac-decoder': [libcdio_dep, flac_dep]}
+endif
+
 # The examples make check runs, with any arguments they need.  The
 # examples default to images found by a path relative to an in-tree
 # build, so the tests name the image explicitly.
@@ -36,6 +42,7 @@ test_data_dir = abs_srcdir / 'test' / 'data'
 example_tests = {
   'device': [],
   'drives': [],
+  'flac-decoder': [test_data_dir / 'flac.cue', '2'],
   'isofile2': [test_data_dir / 'isofs-m1.cue'],
   'mmc1': [],
   'mmc2': [],
