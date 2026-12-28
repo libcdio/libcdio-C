@@ -22,6 +22,7 @@ libcdio_sources = files(
   'FreeBSD/freebsd_ioctl.c',
   'gnu_linux.c',
   'haiku.c',
+  'image/audio_file.c',
   'image/bincue.c',
   'image/cdrdao.c',
   'image_common.c',

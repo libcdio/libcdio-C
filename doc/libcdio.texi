@@ -854,6 +854,15 @@ as a last @samp{TRACK} of type @samp{MODEx/2xxx}, with an
 dropped with a warning, and the lines after it with it: the disc is its
 audio, which ends where the data track's @samp{INDEX 00} is.
 
+CUE sheets often name compressed files, such as FLAC, usually with the
+type @samp{WAVE}. @value{libcdio} has no decoders, and refuses them, but
+a program can supply its own: @code{cdio_register_audio_decoder} in
+@file{cdio/audio_decoder.h} adds one, a @code{cdio_audio_decoder_t} of
+four functions (open, read, seek and close), for all the sheets opened
+after it, with @code{cdio_open} or otherwise. A file of any type but @samp{BINARY} and @samp{MOTOROLA} that is
+not a WAVE file @value{libcdio} reads is offered to each in turn. What
+they decode must be CD audio, and of a known length.
+
 The following is an attempt to describe the subset of the @file{.cue}
 file syntax used in @value{libcdio} and vcdimager in an EBNF-like
 notation:

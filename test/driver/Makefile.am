@@ -30,6 +30,9 @@ bincue_files_LDADD = $(LIBCDIO_LIBS) $(LTLIBICONV)
 bincue_wave_SOURCES = bincue_helper.c bincue_wave.c
 bincue_wave_LDADD = $(LIBCDIO_LIBS) $(LTLIBICONV)
 
+bincue_decoder_SOURCES = bincue_helper.c bincue_decoder.c
+bincue_decoder_LDADD = $(LIBCDIO_LIBS) $(LTLIBICONV)
+
 bincue_gaps_SOURCES = bincue_helper.c bincue_gaps.c
 bincue_gaps_LDADD = $(LIBCDIO_LIBS) $(LTLIBICONV)
 
@@ -77,7 +80,7 @@ solaris_LDADD    = $(LIBCDIO_LIBS) $(LTLIBICONV)
 win32_LDADD      = $(LIBCDIO_LIBS) $(LTLIBICONV)
 
 check_PROGRAMS   = \
-	abs_path bincue bincue_sessions bincue_gaps bincue_wave bincue_files cdda cdrdao cdtext freebsd gnu_linux \
+	abs_path bincue bincue_sessions bincue_decoder bincue_gaps bincue_wave bincue_files cdda cdrdao cdtext freebsd gnu_linux \
 	haiku logger mmc_blocksize mmc_read mmc_timeout mmc_write nrg \
 	osx realpath solaris track win32
 

@@ -29,6 +29,7 @@
 #include "cdio_private.h"
 #include "cdtext_private.h"
 #include "_cdio_stdio.h"
+#include "audio_file.h"
 
 #include <cdio/logging.h>
 #include <cdio/track.h>
@@ -446,89 +447,6 @@ frame_offset(const track_info_t *p_track)
   }
 }
 
-static uint32_t
-le32(const unsigned char *p)
-{
-  return (uint32_t) p[0] | (uint32_t) p[1] << 8 | (uint32_t) p[2] << 16
-    | (uint32_t) p[3] << 24;
-}
-
-/* Where a WAVE FILE's samples begin: at its "data" chunk; and where they
-   end, *end, with it, or -1 for the end of the file: its size is 0 or
-   0xFFFFFFFF where a writer could not go back to fill it in. What comes
-   after them (a "LIST" or "id3 " chunk of tags) is not samples. They
-   must be CD audio: 16-bit stereo PCM at 44.1 kHz. */
-static bool
-wave_data_offset(const char *psz_name, off_t *offset, off_t *end,
-                 cdio_log_level_t log_level)
-{
-  /* WAVE_FORMAT_EXTENSIBLE's SubFormat, a GUID, for PCM. */
-  static const unsigned char pcm[16] = {
-    1,0,0,0, 0,0, 0x10,0, 0x80,0, 0,0xAA,0,0x38,0x9B,0x71 };
-  unsigned char head[24], ext[24];
-  bool ok = false, format = false;
-  char *psz_dup = _cdio_strdup_fixpath(psz_name);
-  FILE *fp = psz_dup ? CDIO_FOPEN(psz_dup, "rb") : NULL;
-
-  cdio_free(psz_dup);
-  if (!fp) {
-    cdio_log(log_level, "error opening %s for reading: %s", psz_name,
-             strerror(errno));
-    return false;
-  }
-  if (fread(head, 1, 12, fp) != 12 || memcmp(head, "RIFF", 4)
-      || memcmp(head + 8, "WAVE", 4)) {
-    cdio_log(log_level, "%s: not a WAVE file", psz_name);
-    goto done;
-  }
-  /* Chunks: an id, a size, then that many bytes and one to pad it to
-     an even size. */
-  while (fread(head, 1, 8, fp) == 8) {
-    uint32_t size = le32(head + 4);
-    if (0 == memcmp(head, "fmt ", 4)) {
-      if (size < 16 || fread(head + 8, 1, 16, fp) != 16) break;
-      size -= 16;
-      /* PCM, or WAVE_FORMAT_EXTENSIBLE, which says what it is 8 bytes
-         further on; 2 channels, 44100 Hz, 4 bytes for each pair of
-         samples, 16 bits. The bytes a second and the extensible format's
-         valid bits don't change how the samples are read. */
-      if (head[8] == 0xFE && head[9] == 0xFF && size >= sizeof(ext)) {
-        if (fread(ext, 1, sizeof(ext), fp) != sizeof(ext)) break;
-        size -= sizeof(ext);
-        format = 0 == memcmp(ext + 8, pcm, sizeof(pcm));
-      } else
-        format = head[8] == 1 && head[9] == 0;
-      format = format && head[10] == 2 && head[11] == 0
-        && le32(head + 12) == 44100 && head[20] == 4 && head[21] == 0
-        && head[22] == 16 && head[23] == 0;
-      if (!format) {
-        cdio_log(log_level, "%s: not CD audio (16-bit stereo PCM at "
-                 "44.1 kHz)", psz_name);
-        goto done;
-      }
-    } else if (0 == memcmp(head, "data", 4)) {
-      if (!format) {
-        cdio_log(log_level, "%s: no format before the samples", psz_name);
-        goto done;
-      }
-      *offset = (off_t) ftell(fp);
-      *end = (0 == size || 0xFFFFFFFF == size) ? -1
-        : *offset + (off_t) size;
-      ok = *offset > 0;
-      goto done;
-    }
-    /* More than a 32-bit long has would seek back, to read the same
-       chunk again and again. */
-    if (size >= 0x7FFFFFFF
-        || 0 != fseek(fp, (long) size + (long) (size & 1), SEEK_CUR)) break;
-  }
-  cdio_log(log_level, "%s: no samples (no \"data\" chunk)", psz_name);
-
- done:
-  fclose(fp);
-  return ok;
-}
-
 /* A FILE line's name and type, from the line as read: the name is in
    quotes, or one word without them; the type, if any, is the word
    after it. */
@@ -557,14 +475,11 @@ file_name_and_type(char *psz_rest, char **ppsz_name, char **ppsz_type)
 }
 
 /* The FILE that has just ended: its last run of sectors is as long as
-   what is left of it, to its end or to @i_end bytes into it if that is
-   before (a WAVE's samples', or -1), and must hold its last INDEX,
-   @i_last_index sectors into it; the next FILE's first sector comes
-   after it. */
+   what is left of it, and must hold its last INDEX, @i_last_index
+   sectors into it; the next FILE's first sector comes after it. */
 static bool
-end_file(_img_private_t *cd, int i_file_extent, off_t i_end,
-         lsn_t i_last_index, lsn_t *p_next, const char *psz_cue_name,
-         cdio_log_level_t log_level)
+end_file(_img_private_t *cd, int i_file_extent, lsn_t i_last_index,
+         lsn_t *p_next, const char *psz_cue_name, cdio_log_level_t log_level)
 {
   _bincue_private_t *p_bincue = bincue_private(cd);
   image_extent_t *e;
@@ -576,8 +491,6 @@ end_file(_img_private_t *cd, int i_file_extent, off_t i_end,
   }
   e = &p_bincue->extents[p_bincue->i_extents - 1];
   size = cdio_stream_stat(e->data_source);
-  if (i_end >= 0 && i_end < size)
-    size = i_end;
   if (size < e->offset) {
     cdio_log(log_level, "%s: a FILE shorter than its INDEXes say",
              psz_cue_name);
@@ -616,8 +529,8 @@ new_extent(_img_private_t *cd)
    it, and what comes after in the FILE moves by as much: *pi_shift. */
 static bool
 add_extent(_img_private_t *cd, int i_track, lsn_t i_base, lsn_t i_rel,
-           off_t i_header, bool b_swap, int *pi_file_extent,
-           int *pi_extent_track, lsn_t *pi_shift, lsn_t *pi_silence,
+           bool b_swap, int *pi_file_extent, int *pi_extent_track,
+           lsn_t *pi_shift, lsn_t *pi_silence,
            int *pi_silence_track, const char *psz_cue_name,
            cdio_log_level_t log_level)
 {
@@ -626,7 +539,7 @@ add_extent(_img_private_t *cd, int i_track, lsn_t i_base, lsn_t i_rel,
   image_extent_t *e;
   lsn_t at = i_base + *pi_shift + i_rel;
   lsn_t rel = 0;
-  off_t offset = i_header;
+  off_t offset = 0;
 
   if (0 == *pi_silence && *pi_file_extent >= 0
       && *pi_extent_track == i_track)
@@ -704,20 +617,24 @@ add_silence_at_end(_img_private_t *cd, lsn_t i_silence,
   return true;
 }
 
-/* Open @psz_file as the current FILE. */
+/* Open @psz_file as the current FILE; or take @p_source, if it isn't
+   NULL, which reads an audio file's samples. */
 static bool
 open_file(_img_private_t *cd, const char *psz_file,
-          const char *psz_cue_name, cdio_log_level_t log_level)
+          CdioDataSource_t *p_source, const char *psz_cue_name,
+          cdio_log_level_t log_level)
 {
   _bincue_private_t *p_bincue = bincue_private(cd);
   if (p_bincue->i_files == BINCUE_MAX_EXTENTS) {
     cdio_log(log_level, "%s: too many FILEs", psz_cue_name);
+    cdio_stream_destroy(p_source);
     return false;
   }
-  if (NULL == (p_bincue->files[p_bincue->i_files] = cdio_stdio_new(psz_file))) {
+  if (NULL == p_source && NULL == (p_source = cdio_stdio_new(psz_file))) {
     cdio_log(log_level, "%s: cannot open %s", psz_cue_name, psz_file);
     return false;
   }
+  p_bincue->files[p_bincue->i_files] = p_source;
   p_bincue->i_files++;
   return true;
 }
@@ -790,9 +707,6 @@ parse_cuefile (_img_private_t *cd, const char *psz_cue_name)
   char psz_raw[MAXLINE];        /* the line as read, before strtok_r */
   char *psz_file = NULL;        /* the current FILE */
   lsn_t i_file_base = 0;        /* LSN of its first sector */
-  off_t i_file_header = 0;      /* bytes before it (a WAVE's header) */
-  off_t i_file_end = -1;        /* where its sectors end, if before its
-                                   end (a WAVE's samples) */
   lsn_t i_file_last_index = -1; /* its last INDEX, sectors into it */
   bool b_file_swap = false;     /* MOTOROLA: big-endian samples */
   int i_file_extent = -1;       /* its first run in extents[], if any */
@@ -1048,8 +962,9 @@ parse_cuefile (_img_private_t *cd, const char *psz_cue_name)
         if (cd) {
           char *dirname = cdio_dirname(psz_cue_name);
           char *filename = cdio_abspath(dirname, psz_name);
-          off_t i_header = 0, i_end = -1;
           bool b_swap = false;
+          CdioDataSource_t *p_source = NULL;
+          cdio_audio_open_t opened;
 
           free(dirname);
           /* The FILE before ends here, and this one begins after it;
@@ -1058,9 +973,8 @@ parse_cuefile (_img_private_t *cd, const char *psz_cue_name)
             cdio_stdio_destroy(p_bincue->files[--p_bincue->i_files]);
             p_bincue->files[p_bincue->i_files] = NULL;
           } else if (psz_file
-                     && !end_file(cd, i_file_extent, i_file_end,
-                                  i_file_last_index, &i_file_base,
-                                  psz_cue_name, log_level)) {
+                     && !end_file(cd, i_file_extent, i_file_last_index,
+                                  &i_file_base, psz_cue_name, log_level)) {
             free(filename);
             goto err_exit;
           }
@@ -1068,19 +982,22 @@ parse_cuefile (_img_private_t *cd, const char *psz_cue_name)
             /* the sectors as they are */
           } else if (0 == strcmp(psz_type, "MOTOROLA")) {
             b_swap = true;
-          } else if (0 == strcmp(psz_type, "WAVE")) {
-            if (!wave_data_offset(filename, &i_header, &i_end, log_level)) {
-              free(filename);
-              goto err_exit;
-            }
-          } else {
-            cdio_log(log_level, "%s line %d: FILE type %s is not supported "
-                     "(BINARY, MOTOROLA and WAVE are)", psz_cue_name, i_line,
-                     psz_type);
+          } else if (CDIO_AUDIO_OPENED
+                     != (opened = cdio_open_audio_file(filename, &p_source,
+                                                       log_level))) {
+            /* It is logged why, unless no decoder takes it. */
+            if (CDIO_AUDIO_NOT_MINE == opened
+                && 0 == strcmp(psz_type, "WAVE"))
+              cdio_log(log_level, "%s: %s", filename,
+                       cdio_why_not_wave(filename));
+            else if (CDIO_AUDIO_NOT_MINE == opened)
+              cdio_log(log_level, "%s line %d: FILE type %s is not supported "
+                       "(BINARY, MOTOROLA and WAVE are)", psz_cue_name,
+                       i_line, psz_type);
             free(filename);
             goto err_exit;
           }
-          if (!open_file(cd, filename, psz_cue_name, log_level)) {
+          if (!open_file(cd, filename, p_source, psz_cue_name, log_level)) {
             free(filename);
             goto err_exit;
           }
@@ -1094,8 +1011,6 @@ parse_cuefile (_img_private_t *cd, const char *psz_cue_name)
           /* Before the session's first track: no FILE holds the gap. */
           if (b_session_new && i_session_track < 0)
             b_session_file = true;
-          i_file_header = i_header;
-          i_file_end = i_end;
           i_file_last_index = -1;
           b_file_swap = b_swap;
           i_file_extent = -1;
@@ -1161,13 +1076,11 @@ parse_cuefile (_img_private_t *cd, const char *psz_cue_name)
             /* No FILE before it: the "source" one. */
             if (!psz_file) {
               if (!cd->gen.source_name
-                  || !open_file(cd, cd->gen.source_name, psz_cue_name,
-                                log_level))
+                  || !open_file(cd, cd->gen.source_name, NULL,
+                                psz_cue_name, log_level))
                 goto err_exit;
               psz_file = strdup(cd->gen.source_name);
               i_file_base = 0;
-              i_file_header = 0;
-              i_file_end = -1;
               i_file_last_index = -1;
               b_file_swap = false;
               i_file_extent = -1;
@@ -1540,9 +1453,8 @@ parse_cuefile (_img_private_t *cd, const char *psz_cue_name)
                 b_session_gap = true;
               }
               if (!add_extent(cd, cd->gen.i_tracks - 1, i_file_base,
-                              (lsn_t) lba, i_file_header, b_file_swap,
-                              &i_file_extent, &i_extent_track,
-                              &i_file_shift, &i_silence, &i_silence_track,
+                              (lsn_t) lba, b_file_swap, &i_file_extent,
+                              &i_extent_track, &i_file_shift, &i_silence, &i_silence_track,
                               psz_cue_name, log_level))
                 goto err_exit;
               lba += i_file_base + i_file_shift;
@@ -1651,9 +1563,8 @@ parse_cuefile (_img_private_t *cd, const char *psz_cue_name)
     goto no_index_1;
 
   if (NULL != cd) {
-    if (!psz_file || !end_file(cd, i_file_extent, i_file_end,
-                               i_file_last_index, &i_file_base, psz_cue_name,
-                               log_level))
+    if (!psz_file || !end_file(cd, i_file_extent, i_file_last_index,
+                               &i_file_base, psz_cue_name, log_level))
       goto err_exit;
     if (b_session_new) {
       cdio_log(log_level, "%s: a REM SESSION without a track after it",

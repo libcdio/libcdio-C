@@ -588,6 +588,8 @@ CDIO_PUBLIC CdIo_t *cdio_open_am_cd(const char *psz_device, const char *psz_acce
 
    @return the cdio object for subsequent operations.
    `NULL` on error.
+
+   @see cdio_register_audio_decoder() for audio files other than WAVE.
  */
 CDIO_PUBLIC CdIo_t *cdio_open_cue(const char *cue_name);
 

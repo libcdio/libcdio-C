@@ -74,6 +74,8 @@ libcdio_sources = \
 	gnu_linux.c \
 	haiku.c \
 	image.h \
+	image/audio_file.c \
+	image/audio_file.h \
 	image/bincue.c \
 	image/cdrdao.c \
 	image_common.c \

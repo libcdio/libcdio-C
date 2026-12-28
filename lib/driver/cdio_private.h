@@ -37,6 +37,7 @@
 
 #include <cdio/cdio.h>
 #include <cdio/audio.h>
+#include <cdio/audio_decoder.h>
 #include <cdio/cdtext.h>
 #include "mmc/mmc_private.h"
 
@@ -517,6 +518,10 @@ extern "C" {
     track_t index;            /* Current track index in tocent. */
     lba_t   lba;              /* Current LBA */
   } internal_position_t;
+
+  /* The program's audio decoder @i, counted from 0 in the order they were
+     added, or NULL if there are no more. */
+  CDIO_PRIVATE const cdio_audio_decoder_t *cdio_get_audio_decoder(size_t i);
 
   CDIO_PRIVATE CdIo_t * cdio_new (generic_img_private_t *p_env, cdio_funcs_t *p_funcs);
 

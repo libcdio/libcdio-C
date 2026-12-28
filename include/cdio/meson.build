@@ -1,5 +1,6 @@
 cdio_headers = files(
   'audio.h',
+  'audio_decoder.h',
   'bytesex.h',
   'bytesex_asm.h',
   'cdio.h',
