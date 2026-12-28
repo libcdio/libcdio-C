@@ -84,6 +84,7 @@
 typedef struct {
   _img_private_t img;
   internal_position_t pos;    /* where _lseek_cdrdao() left _read_cdrdao() */
+  off_t         file_pos;     /* and where in the track's file that is */
   lsn_t         last_read_lsn; /* Last audio sector read, whose sub-channel
                                   cdio_audio_read_subchannel() returns */
 } _cdrdao_private_t;
@@ -155,6 +156,20 @@ _init_cdrdao (_img_private_t *env)
   return true;
 }
 
+/* The samples of a CD are little-endian: swap those of a file that has
+   them the other way round. */
+static void
+swap_samples (uint8_t *p, size_t size)
+{
+  size_t i;
+
+  for (i = 0; i + 1 < size; i += 2) {
+    const uint8_t tmp = p[i];
+    p[i] = p[i+1];
+    p[i+1] = tmp;
+  }
+}
+
 /**
   Reads into buf the next size bytes.
   Returns -1 on error.
@@ -178,18 +193,29 @@ _lseek_cdrdao (void *user_data, off_t offset, int whence)
   p_cdrdao->pos.lba = 0;
   for (i=0; i<env->gen.i_tracks; i++) {
     track_info_t  *this_track=&(env->tocent[i]);
+    const off_t track_size =
+      (off_t) this_track->sec_count * this_track->datasize;
+
     p_cdrdao->pos.index = i;
-    if ( (this_track->sec_count*this_track->datasize) >= offset) {
+    /* Where a track ends the next one starts, but for the last. */
+    if (track_size > offset
+	|| (track_size == offset && i + 1 == env->gen.i_tracks)) {
       int blocks            = (int) (offset / this_track->datasize);
       int rem               = (int) (offset % this_track->datasize);
-      off_t block_offset    = blocks * this_track->blocksize;
+      off_t block_offset    = (off_t) blocks * this_track->blocksize;
+
+      /* Each track has its place in a file of its own. */
+      if (this_track->data_lba)
+	real_offset = this_track->offset
+	  + (off_t) (this_track->start_lba - this_track->data_lba)
+	  * this_track->blocksize;
       real_offset          += block_offset + rem;
       p_cdrdao->pos.buff_offset = rem;
       p_cdrdao->pos.lba        += (lba_t)blocks;
       break;
     }
-    real_offset   += this_track->sec_count*this_track->blocksize;
-    offset        -= this_track->sec_count*this_track->datasize;
+    real_offset   += (off_t) this_track->sec_count*this_track->blocksize;
+    offset        -= track_size;
     p_cdrdao->pos.lba += this_track->sec_count;
   }
 
@@ -198,8 +224,42 @@ _lseek_cdrdao (void *user_data, off_t offset, int whence)
     return -1;
   } else {
     real_offset += env->tocent[i].datastart;
+    p_cdrdao->file_pos = real_offset;
     return cdio_stream_seek(env->tocent[i].data_source, real_offset, whence);
   }
+}
+
+/* Read the next size bytes, up to a sector, of the track's file. */
+static ssize_t
+_read_file_cdrdao (_cdrdao_private_t *p_cdrdao, const track_info_t *this_track,
+		   char *buf, size_t size)
+{
+  const size_t odd = p_cdrdao->file_pos & 1;
+  uint8_t samples[CDIO_CD_FRAMESIZE_RAW + 2];
+  ssize_t got;
+
+  if (!this_track->big_endian) {
+    got = cdio_stream_read(this_track->data_source, buf, size, 1);
+  } else {
+    /* Whole samples, and of those the bytes asked for. */
+    if (odd && 0 != cdio_stream_seek(this_track->data_source,
+				     p_cdrdao->file_pos - 1, SEEK_SET))
+      return 0;
+    got = cdio_stream_read(this_track->data_source, samples,
+			   (odd + size + 1) & ~(size_t) 1, 1);
+    if (got <= (ssize_t) odd)
+      return 0;
+    swap_samples(samples, (size_t) got);
+    got -= (ssize_t) odd;
+    if (got > (ssize_t) size)
+      got = (ssize_t) size;
+    memcpy(buf, samples + odd, (size_t) got);
+    if (0 != cdio_stream_seek(this_track->data_source,
+			      p_cdrdao->file_pos + got, SEEK_SET))
+      return 0;
+  }
+  p_cdrdao->file_pos += got;
+  return got;
 }
 
 /**
@@ -227,7 +287,7 @@ _read_cdrdao (void *user_data, void *data, size_t size)
     if (rem <= 0)
       break;
     if (size <= (size_t) rem) {
-      this_size = cdio_stream_read(this_track->data_source, buf, size, 1);
+      this_size = _read_file_cdrdao(p_cdrdao, this_track, buf, size);
       final_size += this_size;
       memcpy (p, buf, this_size);
       break;
@@ -237,15 +297,15 @@ _read_cdrdao (void *user_data, void *data, size_t size)
     cdio_warn ("Reading across block boundaries not finished");
 
     size -= rem;
-    this_size = cdio_stream_read(this_track->data_source, buf, rem, 1);
+    this_size = _read_file_cdrdao(p_cdrdao, this_track, buf, rem);
     final_size += this_size;
     memcpy (p, buf, this_size);
     p += this_size;
-    cdio_stream_read(this_track->data_source, buf, rem, 1);
+    _read_file_cdrdao(p_cdrdao, this_track, buf, rem);
 
     /* Skip over stuff at end of this sector and the beginning of the next.
      */
-    cdio_stream_read(this_track->data_source, buf, skip_size, 1);
+    _read_file_cdrdao(p_cdrdao, this_track, buf, skip_size);
 
     /* Get ready to read another sector. */
     p_cdrdao->pos.buff_offset=0;
@@ -293,7 +353,6 @@ get_disc_last_lsn_cdrdao (void *p_user_data)
 	     track of silence. */
 	  i_size = p_env->tocent[i_leadout-1].silence;
       } else {
-	  /* FIXME: this is only correct if there is one data source. */
 	  i_size = cdio_stream_stat(p_env->tocent[i_leadout-1].data_source)
 	      - p_env->tocent[i_leadout-1].offset;
       }
@@ -309,6 +368,13 @@ get_disc_last_lsn_cdrdao (void *p_user_data)
       /* Round up */
       i_size = (i_size / i_blocksize) + 1;
     }
+    /* That is from where the file's data begins, not the track. (Test
+       images may have a track that starts after the file's end.) */
+    if (p_env->tocent[i_leadout-1].data_lba
+	&& p_env->tocent[i_leadout-1].data_lba + i_size
+	   > p_env->tocent[i_leadout-1].start_lba)
+      i_size += p_env->tocent[i_leadout-1].data_lba
+	- p_env->tocent[i_leadout-1].start_lba;
   }
 
   i_size += p_env->tocent[i_leadout-1].start_lba;
@@ -354,6 +420,85 @@ skip_block (const char *psz_text, unsigned int *pi_nest)
       return false;
   }
   return true;
+}
+
+/* Where the data of track i_track, counted from 0, begins: where the
+   track before it ends. */
+static lba_t
+track_data_lba (_img_private_t *cd, int i_track)
+{
+  track_info_t *prev;
+
+  if (0 == i_track)
+    return CDIO_PREGAP_SECTORS;
+  prev = &cd->tocent[i_track-1];
+  if (0 == prev->sec_count && prev->data_source) {
+    /* No length: the previous track takes up the rest of its file */
+    const off_t i_size = cdio_stream_stat(prev->data_source) - prev->offset;
+
+    check_track_is_blocksize_multiple(prev->filename, i_track-1, i_size,
+				      prev->blocksize);
+    prev->sec_count = (int) ((prev->data_lba ? prev->data_lba
+			      : prev->start_lba)
+			     + (lba_t) (i_size / prev->blocksize)
+			     - prev->start_lba);
+  }
+  return prev->start_lba + prev->sec_count;
+}
+
+/* Place track i_track, whose data is i_start sectors into its FILE. */
+static void
+place_file_track (_img_private_t *cd, int i_track, lba_t i_start)
+{
+  track_info_t *p_track = &cd->tocent[i_track];
+  int i_first = i_track;	/* the first track of this file */
+
+  while (i_first > 0 && p_track->filename && cd->tocent[i_first-1].filename
+	 && 0 == strcmp(cd->tocent[i_first-1].filename, p_track->filename))
+    i_first--;
+
+  if (0 == i_first || i_first < i_track) {
+    /* One file for these tracks: they are as far from each other on the
+       disc as in the file. */
+    lba_t i_file = 0;		/* where in the file data_lba is */
+
+    p_track->data_lba = CDIO_PREGAP_SECTORS;
+    if (i_first < i_track) {
+      const track_info_t *p_first = &cd->tocent[i_first];
+      if (p_first->blocksize)
+	i_file = (lba_t) (p_first->offset / p_first->blocksize);
+      p_track->data_lba = p_first->data_lba;
+    }
+    p_track->offset    = (off_t) i_file * p_track->blocksize;
+    p_track->start_lba = p_track->data_lba + i_start - i_file;
+    /* A track without a length goes on to the next one. */
+    if (i_first < i_track && 0 == p_track[-1].sec_count
+	&& p_track->start_lba > p_track[-1].start_lba)
+      p_track[-1].sec_count = p_track->start_lba - p_track[-1].start_lba;
+  } else {
+    /* A file of its own: it comes after the track before. */
+    p_track->offset    = (off_t) i_start * p_track->blocksize;
+    p_track->start_lba = track_data_lba (cd, i_track);
+    p_track->data_lba  = p_track->start_lba;
+  }
+  cdio_lba_to_msf(p_track->start_lba, &p_track->start_msf);
+}
+
+/* cdrdao has raw audio big-endian, in a FILE and, as it writes audio with
+   sub-channel data, in a DATAFILE. A WAVE file is little-endian. */
+static void
+set_byte_order (track_info_t *p_track)
+{
+  char header[12];
+
+  p_track->big_endian = TRACK_FORMAT_AUDIO == p_track->track_format
+    && p_track->blocksize >= CDIO_CD_FRAMESIZE_RAW;
+  if (p_track->big_endian
+      && sizeof(header) == cdio_stream_read (p_track->data_source, header,
+					     sizeof(header), 1)
+      && 0 == memcmp (header, "RIFF", 4)
+      && 0 == memcmp (header + 8, "WAVE", 4))
+    p_track->big_endian = false;
 }
 
 static bool
@@ -803,7 +948,7 @@ parse_tocfile (_img_private_t *cd, const char *psz_cue_name)
       } else if (0 == strcmp ("ZERO", psz_keyword)) {
 	UNIMPLIMENTED_MSG;
 
-	/* [FILE|AUDIOFILE] "<filename>" <start-msf> [<length-msf>] */
+	/* [FILE|AUDIOFILE] "<filename>" [SWAP] <start-msf> [<length-msf>] */
       } else if (0 == strcmp ("FILE", psz_keyword)
 		 || 0 == strcmp ("AUDIOFILE", psz_keyword)) {
 	if (0 <= i_track) {
@@ -823,6 +968,7 @@ parse_tocfile (_img_private_t *cd, const char *psz_cue_name)
 		free(psz_filename);
 		goto err_exit;
 	      }
+	      set_byte_order (&cd->tocent[i_track]);
 	    } else {
 	      CdioDataSource_t *s = cdio_stdio_new (psz_filename);
 	      if (!s) {
@@ -837,23 +983,24 @@ parse_tocfile (_img_private_t *cd, const char *psz_cue_name)
 	    free(psz_filename);
 	  }
 
-	  if (NULL != (psz_field = strtok_r(NULL, " \t\n\r", &saveptr))) {
+	  psz_field = strtok_r(NULL, " \t\n\r", &saveptr);
+	  if (NULL != psz_field && 0 == strcmp ("SWAP", psz_field)) {
+	    /* The other byte order than cdrdao's own: little-endian */
+	    if (cd)
+	      cd->tocent[i_track].big_endian = false;
+	    psz_field = strtok_r(NULL, " \t\n\r", &saveptr);
+	  }
+	  if (NULL != psz_field) {
 	    /* Handle <start-msf> */
-	    lba_t i_start_lba =
-	      cdio_lsn_to_lba(cdio_mmssff_to_lba (psz_field));
-	    if (CDIO_INVALID_LBA == i_start_lba) {
+	    const lba_t i_start = cdio_mmssff_to_lba (psz_field);
+	    if (CDIO_INVALID_LBA == i_start) {
 	      cdio_log(log_level, "%s line %d: invalid MSF string %s",
 		       psz_cue_name, i_line, psz_field);
 	      goto err_exit;
 	    }
 
-	    if (NULL != cd) {
-	      cd->tocent[i_track].start_lba = i_start_lba;
-	      cdio_lba_to_msf(i_start_lba, &(cd->tocent[i_track].start_msf));
-	      /* Track positions are file positions: the file starts
-		 with the sector at LSN 0 */
-	      cd->tocent[i_track].data_lba = CDIO_PREGAP_SECTORS;
-	    }
+	    if (NULL != cd)
+	      place_file_track (cd, i_track, i_start);
 	  }
 	  if (NULL != (psz_field = strtok_r(NULL, " \t\n\r", &saveptr))) {
 	    /* Handle <length-msf> */
@@ -864,9 +1011,10 @@ parse_tocfile (_img_private_t *cd, const char *psz_cue_name)
 	      goto err_exit;
 	    }
 	    if (cd) {
-	      off_t i_size = cdio_stream_stat(cd->tocent[i_track].data_source);
+	      off_t i_size = cdio_stream_stat(cd->tocent[i_track].data_source)
+		- cd->tocent[i_track].offset;
 	      if (lba) {
-		if ( ((off_t) lba * cd->tocent[i_track].datasize) > i_size) {
+		if ( ((off_t) lba * cd->tocent[i_track].blocksize) > i_size) {
 		  cdio_log(log_level,
 			   "%s line %d: MSF length %s exceeds end of file",
 			   psz_cue_name, i_line, psz_field);
@@ -904,6 +1052,7 @@ parse_tocfile (_img_private_t *cd, const char *psz_cue_name)
 		free(psz_dirname);
 		goto err_exit;
 	      }
+	      set_byte_order (&cd->tocent[i_track]);
 	    } else {
 	      CdioDataSource_t *s = cdio_stdio_new (psz_filename);
 	      if (!s) {
@@ -954,24 +1103,7 @@ parse_tocfile (_img_private_t *cd, const char *psz_cue_name)
 	      cd->tocent[i_track].sec_count = lba;
 	  }
 	  if (cd) {
-	    /* The track starts where the previous one ends */
-	    if (0 == i_track) {
-	      cd->tocent[i_track].start_lba = CDIO_PREGAP_SECTORS;
-	    } else if (cd->tocent[i_track-1].sec_count) {
-	      cd->tocent[i_track].start_lba = cd->tocent[i_track-1].start_lba +
-		cd->tocent[i_track-1].sec_count;
-	    } else {
-	      /* No length: the previous track takes up the rest of its file */
-	      const track_info_t *prev = &cd->tocent[i_track-1];
-	      uint16_t i_blocksize = prev->blocksize;
-	      off_t i_size = cdio_stream_stat(prev->data_source) - prev->offset;
-
-	      check_track_is_blocksize_multiple(prev->filename,
-						i_track-1, i_size, i_blocksize);
-	      cd->tocent[i_track].start_lba = (lba_t)
-		((prev->data_lba ? prev->data_lba : prev->start_lba) +
-		 (i_size / i_blocksize));
-	    }
+	    cd->tocent[i_track].start_lba = track_data_lba (cd, i_track);
 	    cd->tocent[i_track].data_lba = cd->tocent[i_track].start_lba;
 	    cdio_lba_to_msf(cd->tocent[i_track].start_lba,
 			    &(cd->tocent[i_track].start_msf));
@@ -1197,6 +1329,9 @@ _read_block_cdrdao (const track_info_t *this_track, uint8_t *buf, lsn_t lsn)
   if (this_track->blocksize !=
       cdio_stream_read (this_track->data_source, buf, this_track->blocksize, 1))
     return DRIVER_OP_ERROR;
+  /* Not the sub-channel data after them */
+  if (this_track->big_endian)
+    swap_samples (buf, CDIO_CD_FRAMESIZE_RAW);
   return DRIVER_OP_SUCCESS;
 }
 

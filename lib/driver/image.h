@@ -92,6 +92,8 @@ typedef struct {
   image_subchannel_t subchannel; /**< sub-channel data in endsize */
   lba_t          data_lba;      /**< LBA of the sector stored at offset in
                                      data_source, 0 if unknown */
+  bool           big_endian;    /**< the audio samples in data_source are
+                                     (cdrdao images) */
 } track_info_t;
 
 
