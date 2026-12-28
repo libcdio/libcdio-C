@@ -80,6 +80,7 @@ check_DATA = vcd_demo.right vcd_demo_vcdinfo.right \
 	     check_opts3.right check_opts4.right check_opts5.right \
 	     check_opts6.right check_opts7.right \
 	     isofs-m1-read.right cdda-read.right \
+	     videocd-m2f2-read.right \
 	     copying.right copying-rr.right \
 	     joliet.right joliet-nojoliet.right \
 	     malformed.right malformed2.right \
