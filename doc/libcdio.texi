@@ -702,6 +702,12 @@ editor can be used to create, view, or modify it.
 The @cite{cdrdao(1) manual page}, contains more information about this
 format.
 
+The @samp{FILE} of an audio track may be a WAVE file of 16-bit stereo PCM
+at 44.1 kHz, or of a format that a decoder the program registered reads,
+as with a BIN/CUE sheet. Otherwise it is raw samples, which are
+big-endian, or little-endian with @samp{SWAP} after the name. Tracks
+from different files follow each other on the disc.
+
 @subsection CDRDAO Grammar
 
 Below are the lexical tokens and grammar for a cdrdao TOC. It was
@@ -858,7 +864,7 @@ CUE sheets often name compressed files, such as FLAC, usually with the
 type @samp{WAVE}. @value{libcdio} has no decoders, and refuses them, but
 a program can supply its own: @code{cdio_register_audio_decoder} in
 @file{cdio/audio_decoder.h} adds one, a @code{cdio_audio_decoder_t} of
-four functions (open, read, seek and close), for all the sheets opened
+four functions (open, read, seek and close), for all the images opened
 after it, with @code{cdio_open} or otherwise. A file of any type but
 @samp{BINARY} and @samp{MOTOROLA} that is not a WAVE file
 @value{libcdio} reads is offered to each in turn. What they decode must
@@ -2160,7 +2166,7 @@ A program to show how to use libiso9660 to extract a file from an ISO-9660 image
 @item @code{flac-decoder.c}
 
 A program to show giving @value{libcdio} a decoder, libFLAC, for the
-audio files a CUE sheet names. It is built only if libFLAC is found.
+audio files a CUE sheet or cdrdao TOC file names. It is built only if libFLAC is found.
 
 @item @code{isofile2.c}
 

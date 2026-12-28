@@ -225,6 +225,74 @@ cdio_why_not_wave(const char *psz_file)
   return psz_why ? psz_why : "it can't be read";
 }
 
+/* The length of the MPEG-1 Layer III frame that begins with the four bytes
+   of @p, or 0 if none does. */
+static unsigned int
+mp3_frame_size(const unsigned char *p)
+{
+  static const unsigned int kbits[] = {
+    0, 32, 40, 48, 56, 64, 80, 96, 112, 128, 160, 192, 224, 256, 320, 0 };
+  static const unsigned int rates[] = { 44100, 48000, 32000, 0 };
+  const unsigned int i_kbits = kbits[p[2] >> 4];
+  const unsigned int i_rate  = rates[p[2] >> 2 & 3];
+
+  if (0xFF != p[0] || 0xFA != (p[1] & 0xFE) || 0 == i_kbits || 0 == i_rate)
+    return 0;
+  return 144 * 1000 * i_kbits / i_rate + (p[2] >> 1 & 1);
+}
+
+/* An MP3 file without tags begins with a frame, which has no magic number
+   but its first bits, and quiet raw samples have those too. So there must
+   be three frames, each where the one before it ends. */
+static bool
+is_mp3(CdioDataSource_t *p_source)
+{
+  unsigned char header[4];
+  off_t at = 0;
+  int i;
+
+  for (i = 0; i < 3; i++) {
+    const unsigned int i_size = read_at(p_source, at, header, sizeof(header))
+      ? mp3_frame_size(header) : 0;
+    if (0 == i_size) return false;
+    at += (off_t) i_size;
+  }
+  return true;
+}
+
+const char *
+cdio_audio_file_format(const char *psz_file)
+{
+  static const struct {
+    size_t i_offset;
+    const char *psz_magic, *psz_name;
+  } formats[] = {
+    { 8, "WAVE", "WAVE" },      /* after "RIFF" or "RF64", and a size */
+    { 0, "RIFF", "RIFF" },      /* AVI, for one */
+    { 0, "fLaC", "FLAC" },
+    { 0, "OggS", "Ogg" },
+    { 0, "wvpk", "WavPack" },
+    { 0, "MAC ", "Monkey's Audio" },
+    { 0, "FORM", "AIFF" },
+    { 0, "ID3",  "MP3" },
+    { 4, "ftyp", "M4A" } };
+  CdioDataSource_t *p_source = cdio_stdio_new(psz_file);
+  const char *psz_name = NULL;
+  char head[12];
+  size_t i;
+
+  if (NULL == p_source) return NULL;
+  if (read_at(p_source, 0, head, sizeof(head))) {
+    for (i = 0; !psz_name && i < sizeof(formats) / sizeof(formats[0]); i++)
+      if (0 == memcmp(head + formats[i].i_offset, formats[i].psz_magic,
+                      strlen(formats[i].psz_magic)))
+        psz_name = formats[i].psz_name;
+    if (!psz_name && is_mp3(p_source)) psz_name = "MP3";
+  }
+  cdio_stdio_destroy(p_source);
+  return psz_name;
+}
+
 /**** What a decoder reads, as a data source ****/
 
 typedef struct {

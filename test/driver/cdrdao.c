@@ -967,7 +967,8 @@ check_byte_order(void)
     { "DATAFILE",  "TRACK AUDIO\nDATAFILE \"cdrdao-order.bin\"\n", 0, 0, 1 },
     { "RW_RAW", "TRACK AUDIO RW_RAW\nDATAFILE \"cdrdao-order.bin\"\n",
       CDIO_CD_FRAMESIZE_SUB, 0, 1 },
-    { "a WAVE file", "TRACK AUDIO\nFILE \"cdrdao-order.bin\" 0\n", 0, 1, 0 },
+    /* In a FILE it would have to be a whole one. */
+    { "a WAVE file", "TRACK AUDIO\nDATAFILE \"cdrdao-order.bin\"\n", 0, 1, 0 },
     { "data", "TRACK MODE1_RAW\nDATAFILE \"cdrdao-order.bin\"\n", 0, 0, 0 } };
   static uint8_t image[3 * RW_RAW_BLOCKSIZE], want[sizeof(image)];
   uint8_t buf[RW_RAW_BLOCKSIZE];

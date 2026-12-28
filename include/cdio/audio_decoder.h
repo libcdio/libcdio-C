@@ -19,8 +19,8 @@
    @file audio_decoder.h
 
    @brief Decoders a program supplies for the compressed audio files
-   (FLAC, WavPack, ...) that a CUE sheet names. libcdio has none of its
-   own, and needs no codec library.
+   (FLAC, WavPack, ...) that a CUE sheet or a cdrdao TOC file names.
+   libcdio has none of its own, and needs no codec library.
 */
 #ifndef CDIO_AUDIO_DECODER_H_
 #define CDIO_AUDIO_DECODER_H_
@@ -52,7 +52,7 @@ typedef enum {
   CDIO_AUDIO_OPENED,    /**< Opened: the file is set. */
   CDIO_AUDIO_NOT_MINE,  /**< Not this decoder's format: try the next. */
   CDIO_AUDIO_ERROR      /**< This decoder's format, but it can't be
-                             read: the CUE sheet does not open. */
+                             read: the image does not open. */
 } cdio_audio_open_t;
 
 typedef struct cdio_audio_decoder_s cdio_audio_decoder_t;
@@ -62,7 +62,7 @@ typedef struct cdio_audio_decoder_s cdio_audio_decoder_t;
    with data of its own to keep can make this the first member of a
    larger struct.
 
-   A CUE sheet's files are all open at once, each with its own
+   An image's files are all open at once, each with its own
    cdio_audio_file_t.
    libcdio takes no locks: a program that reads one CdIo_t from several
    threads must do so one at a time, as with any other image.
@@ -102,11 +102,14 @@ struct cdio_audio_decoder_s {
    Add a decoder for the audio files that libcdio can't read itself, for
    the whole program: however a disc image is opened after this,
    cdio_open() included, its audio files may be of the decoder's format.
-   Of the images only CUE sheets use decoders.
+   CUE sheets and cdrdao's TOC files use decoders; no other image names
+   audio files.
 
-   Each FILE of a type other than BINARY and MOTOROLA that is not a WAVE
-   file libcdio reads is offered to the decoders in turn, in the order
-   they were added, until one takes it.
+   A CUE sheet's FILE of a type other than BINARY and MOTOROLA, or a TOC
+   file's FILE of an audio track, that is not a WAVE file libcdio reads is
+   offered to the decoders in turn, in the order they were added, until
+   one takes it. If none does the CUE sheet does not open; a TOC file's is
+   raw samples, unless it is seen to be of another format.
 
    Decoders are to be added before other threads open images: libcdio
    takes no lock for this.
