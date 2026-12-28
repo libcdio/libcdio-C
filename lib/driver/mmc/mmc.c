@@ -339,6 +339,18 @@ get_tray_status (const void *p_user_data)
     return mmc_get_tray_status( p_env->cdio );
 }
 
+/* The user data a drive sends for a Mode 2 Form 2 sector: its
+   M2F2_SECTOR_SIZE bytes and the 4 spare ones after them. */
+#define M2F2_USER_DATA_SIZE (M2F2_SECTOR_SIZE + 4)
+
+/* The sector types READ CD can be told to expect */
+enum {
+  READ_CD_MODE1       = 2,
+  READ_CD_MODE2       = 3, /* formless */
+  READ_CD_MODE2_FORM1 = 4,
+  READ_CD_MODE2_FORM2 = 5
+};
+
 /**
     Is i_blocksize the size of the user data in some kind of data sector?
  */
@@ -346,7 +358,46 @@ bool
 mmc_is_data_blocksize (uint16_t i_blocksize)
 {
   return CDIO_CD_FRAMESIZE == i_blocksize || M2F2_SECTOR_SIZE == i_blocksize
-    || M2RAW_SECTOR_SIZE == i_blocksize;
+    || M2F2_USER_DATA_SIZE == i_blocksize || M2RAW_SECTOR_SIZE == i_blocksize;
+}
+
+/**
+    Read the user data of sectors that are all of one type. The drive
+    refuses to read others.
+ */
+static driver_return_code_t
+read_user_data (const CdIo_t *p_cdio, void *p_buf, lsn_t i_lsn,
+                int i_sector_type, uint16_t i_blocksize, uint32_t i_blocks)
+{
+  return mmc_read_cd(p_cdio,
+                     p_buf, /* place to store data */
+                     i_lsn, /* lsn */
+                     i_sector_type, /* read_sector_type */
+                     false, /* digital audio play */
+                     false, /* return sync header */
+                     0,     /* header codes */
+                     true,  /* return user data */
+                     false, /* return EDC ECC */
+                     false, /* return C2 Error information */
+                     0,     /* subchannel selection bits */
+                     i_blocksize, /* blocksize*/
+                     i_blocks       /* Number of blocks. */);
+}
+
+/**
+    Can the last command have failed because the sectors are of another
+    type than asked for? Not if the drive gave another reason.
+ */
+static bool
+maybe_other_sector_type (const CdIo_t *p_cdio)
+{
+  cdio_mmc_request_sense_t *p_sense = NULL;
+  bool b_maybe = true;
+
+  if (mmc_last_cmd_sense(p_cdio, &p_sense) > 0)
+    b_maybe = CDIO_MMC_SENSE_KEY_ILLEGAL_REQUEST == p_sense->sense_key;
+  free(p_sense);
+  return b_maybe;
 }
 
 /**
@@ -357,24 +408,62 @@ mmc_read_data_sectors ( CdIo_t *p_cdio, void *p_buf,
                         lsn_t i_lsn,  uint16_t i_blocksize,
                         uint32_t i_blocks )
 {
+  driver_return_code_t rc;
+
+  if (!p_cdio) return DRIVER_OP_UNINIT;
+
   /* The drive sends all of a sector's user data whatever we make room
-     for, so only take the sizes that data sectors have. */
-  if (!mmc_is_data_blocksize(i_blocksize)) return DRIVER_OP_BAD_PARAMETER;
+     for, so ask only for sectors that have i_blocksize bytes of it. */
+  switch (i_blocksize) {
+  case CDIO_CD_FRAMESIZE: {
+    /* Mode 1 or Mode 2 Form 1. A drive can take long to refuse the wrong
+       one, so begin with the one that worked last. */
+    generic_img_private_t *p_env = p_cdio->env;
+    const bool b_form1 = p_env->b_mode2_form1;
 
-  return mmc_read_cd(p_cdio,
-                     p_buf, /* place to store data */
-                     i_lsn, /* lsn */
-                     0, /* read_sector_type */
-                     false, /* digital audio play */
-                     false, /* return sync header */
-                     0,     /* header codes */
-                     true,  /* return user data */
-                     false, /* return EDC ECC */
-                     false, /* return C2 Error information */
-                     0,     /* subchannel selection bits */
-                     i_blocksize, /* blocksize*/
-                     i_blocks       /* Number of blocks. */);
+    rc = read_user_data(p_cdio, p_buf, i_lsn,
+                        b_form1 ? READ_CD_MODE2_FORM1 : READ_CD_MODE1,
+                        i_blocksize, i_blocks);
+    if (DRIVER_OP_SUCCESS != rc && maybe_other_sector_type(p_cdio)) {
+      rc = read_user_data(p_cdio, p_buf, i_lsn,
+                          b_form1 ? READ_CD_MODE1 : READ_CD_MODE2_FORM1,
+                          i_blocksize, i_blocks);
+      if (DRIVER_OP_SUCCESS == rc) p_env->b_mode2_form1 = !b_form1;
+    }
+    return rc;
+  }
 
+  case M2RAW_SECTOR_SIZE:
+    return read_user_data(p_cdio, p_buf, i_lsn, READ_CD_MODE2, i_blocksize,
+                          i_blocks);
+
+  case M2F2_USER_DATA_SIZE:
+    return read_user_data(p_cdio, p_buf, i_lsn, READ_CD_MODE2_FORM2,
+                          i_blocksize, i_blocks);
+
+  case M2F2_SECTOR_SIZE: {
+    /* The spare bytes have to go somewhere. */
+    uint8_t *p_sectors;
+    uint32_t i;
+
+    if (NULL == p_buf) return DRIVER_OP_BAD_POINTER;
+    if (0 == i_blocks) return DRIVER_OP_SUCCESS;
+    p_sectors = calloc(i_blocks, M2F2_USER_DATA_SIZE);
+    if (NULL == p_sectors) return DRIVER_OP_ERROR;
+    rc = read_user_data(p_cdio, p_sectors, i_lsn, READ_CD_MODE2_FORM2,
+                        M2F2_USER_DATA_SIZE, i_blocks);
+    if (DRIVER_OP_SUCCESS == rc)
+      for (i = 0; i < i_blocks; i++)
+        memcpy((uint8_t *) p_buf + (size_t) i * M2F2_SECTOR_SIZE,
+               p_sectors + (size_t) i * M2F2_USER_DATA_SIZE,
+               M2F2_SECTOR_SIZE);
+    free(p_sectors);
+    return rc;
+  }
+
+  default:
+    return DRIVER_OP_BAD_PARAMETER;
+  }
 }
 
 

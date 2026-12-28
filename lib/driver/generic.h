@@ -79,6 +79,10 @@ extern "C" {
                                              but 263 bytes possible */
     int            scsi_mmc_sense_valid;  /* Number of valid sense bytes */
 
+    /* Did mmc_read_data_sectors() last find Mode 2 Form 1 sectors, rather
+        than Mode 1 ones? */
+    bool b_mode2_form1;
+
     /* Memorized eventual system specific SCSI address tuple text.
        Empty text means that there is no such text defined for the drive.
        NULL means that the driver does not support "scsi-tuple".
