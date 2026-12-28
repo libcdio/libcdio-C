@@ -859,9 +859,11 @@ type @samp{WAVE}. @value{libcdio} has no decoders, and refuses them, but
 a program can supply its own: @code{cdio_register_audio_decoder} in
 @file{cdio/audio_decoder.h} adds one, a @code{cdio_audio_decoder_t} of
 four functions (open, read, seek and close), for all the sheets opened
-after it, with @code{cdio_open} or otherwise. A file of any type but @samp{BINARY} and @samp{MOTOROLA} that is
-not a WAVE file @value{libcdio} reads is offered to each in turn. What
-they decode must be CD audio, and of a known length.
+after it, with @code{cdio_open} or otherwise. A file of any type but
+@samp{BINARY} and @samp{MOTOROLA} that is not a WAVE file
+@value{libcdio} reads is offered to each in turn. What they decode must
+be CD audio, and of a known length. @file{example/flac-decoder.c} does
+this with libFLAC.
 
 The following is an attempt to describe the subset of the @file{.cue}
 file syntax used in @value{libcdio} and vcdimager in an EBNF-like
@@ -2154,6 +2156,11 @@ A program to eject a CD from a CD-ROM drive and then close the door again.
 @item @code{isofile.c}
 
 A program to show how to use libiso9660 to extract a file from an ISO-9660 image.
+
+@item @code{flac-decoder.c}
+
+A program to show giving @value{libcdio} a decoder, libFLAC, for the
+audio files a CUE sheet names. It is built only if libFLAC is found.
 
 @item @code{isofile2.c}
 

@@ -17,11 +17,11 @@ jobs:
       if: runner.os == 'Linux'
       run: |
         sudo apt-get update
-        sudo apt-get install -y meson ninja-build libncurses-dev help2man texinfo genisoimage
+        sudo apt-get install -y meson ninja-build libncurses-dev libflac-dev help2man texinfo genisoimage
 
     - name: Setup (macOS)
       if: runner.os == 'macOS'
-      run: brew install meson ninja help2man texinfo
+      run: brew install meson ninja flac help2man texinfo
 
     - name: Build
       run: |
@@ -109,6 +109,7 @@ jobs:
           ninja:p
           libiconv:p
           ncurses:p
+          flac:p
 
     - name: Build
       run: |

@@ -681,6 +681,14 @@ fi
 
 AC_SUBST(CDDB_LIBS)
 
+dnl Only for an example program; the libraries do not use it.
+have_flac=no
+if test "x$enable_example_progs" != "xno"; then
+   PKG_CHECK_MODULES(FLAC, flac, [have_flac=yes],
+    [AC_MSG_NOTICE([libFLAC not found. The flac-decoder example will not be built.])])
+fi
+AM_CONDITIONAL(HAVE_FLAC, test "x$have_flac" = "xyes")
+
 AC_ARG_ENABLE(compatibility,
 	AS_HELP_STRING([--disable-compatibility],[disable the use of obsoleted APIs (default enabled)]),
 	enable_compatibility=$enableval, enable_compatibility=yes)

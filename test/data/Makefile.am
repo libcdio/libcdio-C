@@ -43,6 +43,9 @@ check_DATA = \
 	deep-directory.iso \
 	deep_directory1_file \
 	deep_directory2_file \
+	flac.cue       \
+	flac1.flac     \
+	flac2.flac     \
 	isofs-m1.bin   \
 	isofs-m1.cue   \
 	isofs-m1.toc   \

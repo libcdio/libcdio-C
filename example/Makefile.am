@@ -54,6 +54,12 @@ noinst_PROGRAMS = \
 check_PROGRAMS  = device drives isofile2 \
                    mmc1 mmc2 mmc2a mmc3 sample4
 
+# Needs libFLAC, which nothing else here does
+if HAVE_FLAC
+noinst_PROGRAMS += flac-decoder
+check_PROGRAMS  += flac-decoder
+endif
+
 #: run regression tests. "test" is the same thing as "check"
 test: check-am
 
@@ -98,6 +104,11 @@ eject_LDADD           = $(LIBCDIO_LIBS) $(LTLIBICONV)
 
 extract_DEPENDENCIES  = $(LIBISO9660_LIBS) $(LIBUDF_LIBS) $(LIBCDIO_DEPS)
 extract_LDADD         = $(LIBISO9660_LIBS) $(LIBUDF_LIBS) $(LIBCDIO_LIBS) $(LTLIBICONV)
+
+flac_decoder_CPPFLAGS = $(AM_CPPFLAGS) $(FLAC_CFLAGS) \
+	-DTEST_DATA_DIR='"$(top_srcdir)/test/data"'
+flac_decoder_DEPENDENCIES = $(LIBCDIO_DEPS)
+flac_decoder_LDADD    = $(LIBCDIO_LIBS) $(FLAC_LIBS) $(LTLIBICONV)
 
 isorr_LDADD    = $(LIBISO9660_LIBS) $(LIBCDIO_LIBS) $(LTLIBICONV)
 

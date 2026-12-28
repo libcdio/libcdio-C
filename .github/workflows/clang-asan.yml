@@ -19,7 +19,7 @@ jobs:
       - name: Setup
         run: |
           sudo apt-get update
-          sudo apt-get install -y help2man clang libclang-rt-dev
+          sudo apt-get install -y help2man libflac-dev clang libclang-rt-dev
 
       - name: Build
         run: |

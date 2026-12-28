@@ -18,6 +18,7 @@
 /drives
 /eject
 /extract
+/flac-decoder
 /isofile
 /isofile2
 /isofuzzy
@@ -31,7 +32,7 @@
 /mmc3
 /sample3
 /sample4
-/track-01.wav
+/track-*.wav
 /tracks
 /udf1
 /udf2
