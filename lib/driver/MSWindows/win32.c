@@ -415,12 +415,13 @@ read_data_sectors_win32 (void *p_user_data, void *p_buf, lsn_t i_lsn,
   if ( !mmc_is_data_blocksize(i_blocksize) ) return DRIVER_OP_BAD_PARAMETER;
 
   rc = read_data_sectors_mmc(p_user_data, p_buf, i_lsn, i_blocksize, i_blocks);
-  if ( DRIVER_OP_SUCCESS != rc  ) {
+  /* Cooked mode has only blocks of CDIO_CD_FRAMESIZE bytes. */
+  if ( DRIVER_OP_SUCCESS != rc && CDIO_CD_FRAMESIZE == i_blocksize ) {
     /* Try using generic "cooked" mode. */
     return read_data_sectors_generic( p_user_data, p_buf, i_lsn,
 				      i_blocksize, i_blocks );
   }
-  return DRIVER_OP_SUCCESS;
+  return rc;
 }
 
 /**
