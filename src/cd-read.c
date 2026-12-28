@@ -559,7 +559,8 @@ main(int argc, char *argv[])
 	  blocklen=CDIO_CD_FRAMESIZE;
 	  break;
 	case READ_M2F2:
-	  blocklen=M2F2_SECTOR_SIZE;
+	  /* The sub-header, the data and the spare bytes */
+	  blocklen=M2RAW_SECTOR_SIZE;
 	  break;
 	default: ;
 	}

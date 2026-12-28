@@ -46,10 +46,18 @@ test_cd_read "$opts" ${fname}-read.dump ${srcdir}/${fname}-read.right
 RC=$?
 check_result $RC "cd-read CUE test $testnum" "$CD_READ $opts"
 
+# A Form 2 sector: its sub-header, data and checksum
+fname=videocd-m2f2
+testnum=MODE2-FORM2
+opts="-i ${srcdir}/data/videocd.nrg --mode m2f2 --just-hex -s 375 -n 1"
+test_cd_read "$opts" ${fname}-read.dump ${srcdir}/${fname}-read.right
+RC=$?
+check_result $RC "cd-read NRG test $testnum" "cd-read $opts"
+
 # isofs-m1.bin holds sectors 0-301 and its lead-out is 302: sector 303
 # can't be read, and then cd-read must fail.
 testnum=PAST-END
-opts="-i ${srcdir}/data/${fname}.cue --mode m1f1 -s 303 -n 1"
+opts="-i ${srcdir}/data/isofs-m1.cue --mode m1f1 -s 303 -n 1"
 if ../src/cd-read --no-header $opts >/dev/null 2>&1 ; then
   RC=1
 else
