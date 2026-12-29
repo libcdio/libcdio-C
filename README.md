@@ -13,9 +13,9 @@ A library for working with ISO-9660 filesystems, libiso9660, is included. Anothe
 
 A third library provided is a generic interface for issuing MMC (multimedia commands).
 
-The CD-DA error/jitter correction library from
-[cdparanoia](http://www.xiph.org/paranoia) is included as a separate
-library licensed under GPL v2.
+The CD-DA error/jitter correction library and `cd-paranoia` utility are
+provided by the separate [libcdio-paranoia](https://github.com/libcdio/libcdio-paranoia)
+package, which uses libcdio for CD-ROM access.
 
 Some support for disk image types like CDRWin's BIN/CUE format,
 cdrdao's TOC format, and Nero's NRG format is available. Therefore,
@@ -36,13 +36,10 @@ Also included in the libcdio package are several utility programs:
 
 * `iso-info` - displays ISO-9660 information from an ISO-9660 image,
 
-* `iso-read` - extracting files from an ISO-9660 image, a version of the
-             CD-DA extraction tool cdparanoia, which corrects for
-             CD-ROM jitter, and a simple curses-based CD player,
-             cdda-player using the analog CD-ROM output.
+* `iso-read` - extracts files from an ISO-9660 image.
 
-* `cd-paranoia` - port of cdparanoia (CD-DA jitter and error correction)
-                using libcdio back-end CD-reading.
+* `cdda-player` - a simple curses-based CD player using analog CD-ROM
+                  output (when supported by the platform and build).
 
 There is very limited low-level support for MMC commands on some
 platforms. Using MMC, writing can be done. However,b there is currently
