@@ -601,10 +601,6 @@ print_iso9660_recurse (CdIo_t *p_cdio, const char pathname[],
 
       print_fs_attrs(p_statbuf, 0 == opts.no_rock_ridge, fs & CDIO_FS_ANAL_XA,
                      psz_iso_name, translated_name);
-      if (p_statbuf->rr.i_symlink) {
-        free(p_statbuf->rr.psz_symlink);
-        p_statbuf->rr.i_symlink = 0;
-      }
     }
 
   iso9660_filelist_free(p_entlist);
