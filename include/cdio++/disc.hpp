@@ -171,6 +171,8 @@ bool isDiscmodeDvd (discmode_t discmode)
 
 /**
   Get CD-Text information for a CdIo_t object.
+  The caller owns the returned wrapper. Its metadata belongs to the
+  device and is only valid until the device is closed or reopened.
 
   @return the CD-Text object or NULL if obj is NULL
   or CD-Text information does not exist.
@@ -182,5 +184,5 @@ CdioCDText *getCdtext ()
   if (NULL == cdtext)
     return (CdioCDText *) NULL;
   else
-    return new CdioCDText(cdtext);
+    return new CdioCDText(cdtext, false);
 }

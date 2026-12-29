@@ -103,7 +103,10 @@ void possible_throw_device_exception(driver_return_code_t drc);
 class CdioCDText
 {
 public:
-  CdioCDText(cdtext_t *cdtext)
+  /* Own cdtext unless take_ownership is false. A NULL argument creates
+     a new object which this wrapper always owns. */
+  CdioCDText(cdtext_t *cdtext, bool take_ownership = true)
+    : owns_cdtext(take_ownership || NULL == cdtext)
   {
     if (NULL == cdtext)
       cdtext = cdtext_init();
@@ -113,7 +116,8 @@ public:
 
   ~CdioCDText()
   {
-    cdtext_destroy(p_cdtext);
+    if (owns_cdtext)
+      cdtext_destroy(p_cdtext);
     p_cdtext = (cdtext_t *) NULL;
   }
 
@@ -122,6 +126,7 @@ public:
 
 private:
   cdtext_t *p_cdtext;
+  bool owns_cdtext;
 };
 
 /** A class relating to tracks. A track object basically saves device
