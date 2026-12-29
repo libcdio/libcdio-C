@@ -544,7 +544,7 @@ print_vcd_info(driver_id_t driver) {
 
 static void
 print_iso9660_recurse (CdIo_t *p_cdio, const char pathname[],
-                       cdio_fs_anal_t fs)
+                       cdio_fs_anal_t fs, CdioList_t *visited)
 {
   CdioISO9660FileList_t *p_entlist;
   CdioISO9660DirList_t *p_dirlist = iso9660_dirlist_new();
@@ -596,7 +596,8 @@ print_iso9660_recurse (CdIo_t *p_cdio, const char pathname[],
 
       if (p_statbuf->type == _STAT_DIR
           && strcmp (psz_iso_name, ".")
-          && strcmp (psz_iso_name, ".."))
+          && strcmp (psz_iso_name, "..")
+          && mark_directory_visited(visited, p_statbuf->lsn))
         _cdio_list_append (p_dirlist, strdup (_fullname));
 
       print_fs_attrs(p_statbuf, 0 == opts.no_rock_ridge, fs & CDIO_FS_ANAL_XA,
@@ -613,7 +614,7 @@ print_iso9660_recurse (CdIo_t *p_cdio, const char pathname[],
     {
       char *_fullname = _cdio_list_node_data (entnode);
 
-      print_iso9660_recurse (p_cdio, _fullname, fs);
+      print_iso9660_recurse (p_cdio, _fullname, fs, visited);
     }
 
   iso9660_dirlist_free(p_dirlist);
@@ -633,7 +634,15 @@ print_iso9660_fs (CdIo_t *p_cdio, cdio_fs_anal_t fs,
     return;
 
   printf ("ISO9660 filesystem\n");
-  print_iso9660_recurse (p_cdio, "/", fs);
+  {
+    CdioList_t *visited = _cdio_list_new();
+    if (!visited) {
+      report(stderr, "Error allocating directory traversal state\n");
+      return;
+    }
+    print_iso9660_recurse (p_cdio, "/", fs, visited);
+    _cdio_list_free(visited, true, free);
+  }
 }
 
 #define print_vd_info(title, fn)                \

@@ -545,3 +545,29 @@ print_fs_attrs(iso9660_stat_t *p_statbuf, bool b_rock, bool b_xa,
 
   report(stdout, "\n");
 }
+
+static int
+directory_sector_matches(void *p_data, void *p_sector)
+{
+  return *(uint32_t *)p_data == *(uint32_t *)p_sector;
+}
+
+/* Remember all visited directories, not only the current ancestors:
+   multiple links to the same subtree can also multiply traversal work. */
+bool
+mark_directory_visited(CdioList_t *visited, uint32_t sector)
+{
+  uint32_t *p_sector;
+
+  if (_cdio_list_find(visited, directory_sector_matches, &sector))
+    return false;
+
+  p_sector = malloc(sizeof(*p_sector));
+  if (!p_sector) {
+    report(stderr, "Error allocating directory traversal state\n");
+    return false;
+  }
+  *p_sector = sector;
+  _cdio_list_append(visited, p_sector);
+  return true;
+}

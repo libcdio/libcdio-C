@@ -240,7 +240,7 @@ _log_handler (cdio_log_level_t level, const char message[])
 
 static void
 print_iso9660_recurse (iso9660_t *p_iso, const char psz_path[],
-		       unsigned int rec_counter)
+		       unsigned int rec_counter, CdioList_t *visited)
 {
   CdioISO9660FileList_t *entlist;
   CdioISO9660DirList_t *p_dirlist = iso9660_dirlist_new();
@@ -294,7 +294,8 @@ print_iso9660_recurse (iso9660_t *p_iso, const char psz_path[],
 
       if (p_statbuf->type == _STAT_DIR
           && strcmp (psz_iso_name, ".")
-          && strcmp (psz_iso_name, ".."))
+          && strcmp (psz_iso_name, "..")
+          && mark_directory_visited(visited, p_statbuf->lsn))
         _cdio_list_append (p_dirlist, strdup (_fullname));
 
       if (opts.print_iso9660) {
@@ -323,7 +324,7 @@ print_iso9660_recurse (iso9660_t *p_iso, const char psz_path[],
     {
       char *_fullname = _cdio_list_node_data (entnode);
 
-      print_iso9660_recurse (p_iso, _fullname, rec_counter);
+      print_iso9660_recurse (p_iso, _fullname, rec_counter, visited);
     }
 
   iso9660_dirlist_free(p_dirlist);
@@ -332,7 +333,13 @@ print_iso9660_recurse (iso9660_t *p_iso, const char psz_path[],
 static void
 print_iso9660_fs (iso9660_t *iso)
 {
-  print_iso9660_recurse (iso, "/", 0);
+  CdioList_t *visited = _cdio_list_new();
+  if (!visited) {
+    report(stderr, "Error allocating directory traversal state\n");
+    return;
+  }
+  print_iso9660_recurse (iso, "/", 0, visited);
+  _cdio_list_free(visited, true, free);
 }
 
 static void
@@ -368,9 +375,17 @@ print_udf_file_info(const udf_dirent_t *p_udf_dirent,
 
 static void
 list_udf_files(udf_t *p_udf, udf_dirent_t *p_udf_dirent,
-               const char *psz_path, unsigned int depth)
+               const char *psz_path, unsigned int depth, CdioList_t *visited)
 {
   if (!p_udf_dirent) return;
+
+  /* Use the extent we will read, not the descriptor's claimed tag
+     location, so aliases of the same directory cannot be expanded again. */
+  if (!mark_directory_visited(visited,
+          p_udf_dirent->i_part_start + p_udf_dirent->i_loc)) {
+    udf_dirent_free(p_udf_dirent);
+    return;
+  }
 
   if (depth >= MAX_UDF_DIRECTORY_DEPTH) {
     fprintf(stderr, "Maximum UDF directory depth exceeded\n");
@@ -394,7 +409,7 @@ list_udf_files(udf_t *p_udf, udf_dirent_t *p_udf_dirent,
         char *psz_newpath = calloc(1, sizeof(char)*i_newlen);
 
         snprintf(psz_newpath, i_newlen, "%s%s/", psz_path, psz_dirname);
-        list_udf_files(p_udf, p_udf_dirent2, psz_newpath, depth + 1);
+        list_udf_files(p_udf, p_udf_dirent2, psz_newpath, depth + 1, visited);
         free(psz_newpath);
       }
     } else {
@@ -422,7 +437,16 @@ print_udf_fs (void)
       return 1;
     }
 
-    list_udf_files(p_udf, p_udf_root, "", 0);
+    {
+      CdioList_t *visited = _cdio_list_new();
+      if (!visited) {
+        udf_dirent_free(p_udf_root);
+        udf_close(p_udf);
+        return 1;
+      }
+      list_udf_files(p_udf, p_udf_root, "", 0, visited);
+      _cdio_list_free(visited, true, free);
+    }
   }
   udf_close(p_udf);
   return 0;
