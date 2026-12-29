@@ -17,11 +17,11 @@
 
 /*
    A program to show how to give libcdio a decoder, here libFLAC, for the
-   audio files a CUE sheet names. It lists the tracks of the sheet, and
-   writes one of them to a WAVE file.
+   audio files a CUE sheet or a cdrdao TOC file names. It lists the tracks
+   of the image, and writes one of them to a WAVE file.
 
-   All that is about FLAC comes before main(), which reads the sheet as
-   it would any disc.
+   All that is about FLAC comes before main(), which reads the image
+   as it would any disc.
 */
 #ifdef HAVE_CONFIG_H
 #include "config.h"
@@ -285,9 +285,10 @@ main(int argc, const char *argv[])
   bool b_ok;
 
   if (argc > 4 || (argc > 1 && '-' == argv[1][0])) {
-    printf("usage: %s [CUE-sheet [track [WAVE-file]]]\n", argv[0]);
-    printf("Lists the tracks of a CUE sheet, whose files may be FLAC, "
-           "and writes one\n(track 1) to a WAVE file (track-01.wav).\n");
+    printf("usage: %s [image [track [WAVE-file]]]\n", argv[0]);
+    printf("Lists the tracks of a CUE sheet or cdrdao TOC file, whose files may "
+           "be FLAC,\nand writes one (track 1) to a WAVE file "
+           "(track-01.wav).\n");
     return 1;
   }
 

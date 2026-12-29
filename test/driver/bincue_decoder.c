@@ -16,9 +16,10 @@
 */
 
 /*
-   CUE sheets whose files a program's decoder reads, with a format made
-   up for this test, so that it needs no codec: "TOY!", then the samples,
-   big-endian. bincue_helper.h says what the files hold.
+   CUE sheets, and cdrdao TOC files, whose files a program's decoder
+   reads, with a format made up for this test, so that it needs no codec:
+   "TOY!", then the samples, big-endian. bincue_helper.h says what the
+   files hold.
 */
 
 #ifdef HAVE_CONFIG_H
@@ -368,6 +369,130 @@ check_refused(void)
   return ret;
 }
 
+/* Open @psz_toc, a cdrdao TOC file. */
+static CdIo_t *
+open_toc(const char *psz_toc)
+{
+  FILE *f = fopen("bincue-files.toc", "w");
+  CdIo_t *p_cdio;
+
+  if (!f) return NULL;
+  fputs(psz_toc, f);
+  fclose(f);
+  p_cdio = cdio_open("bincue-files.toc", DRIVER_UNKNOWN);
+  remove("bincue-files.toc");
+  return p_cdio;
+}
+
+/* A TOC file of the decoder's files, a WAVE file and raw samples, one a
+   track. */
+static int
+check_toc(void)
+{
+  static unsigned char mp3[2 * 626 + 4], mp3_two[2 * 626 + 4];
+  static unsigned char quiet[CDIO_CD_FRAMESIZE_RAW];
+  static const struct {
+    const char *psz_what;
+    const void *p_head;
+    size_t i_size;
+    bool b_raw;
+  } others[] = {
+    { "a FLAC file", "fLaC", 4, false },
+    { "an Ogg file", "OggS", 4, false },
+    { "an AVI file", "RIFF\0\0\0\0AVI ", 12, false },
+    { "a WAVE file without samples", "RIFF\0\0\0\0WAVE", 12, false },
+    { "an M4A file", "\0\0\0\x20" "ftypM4A ", 12, false },
+    { "an MP3 file with tags", "ID3", 3, false },
+    { "an MP3 file without tags", mp3, sizeof(mp3), false },
+    { "what has two MP3 frames only", mp3_two, sizeof(mp3_two), true },
+    { "quiet audio", quiet, sizeof(quiet), true },
+    { "silence", "\0\0\0\0", 4, true } };
+  static const char toc[] =
+    "CD_DA\n"
+    "TRACK AUDIO\nFILE \"bincue-1.bin\" 0\n"
+    "TRACK AUDIO\nFILE \"bincue-3.wav\" 0 00:01:00\n"
+    "TRACK AUDIO\nFILE \"bincue-3.wav\" 00:01:00\n"
+    "TRACK AUDIO\nFILE \"bincue-4.bin\" 0\n"
+    "TRACK AUDIO\nFILE \"bincue-2.bin\" 0\n";
+  static const lsn_t start[] = { 0, 200, 275, 300, 320, 370 };
+  unsigned char buf[2 * CDIO_CD_FRAMESIZE_RAW];
+  CdIo_t *p_cdio;
+  int i, k, ret = 0;
+
+  toy_init(&toy);
+  if (write_file("bincue-1.bin", toy_head, sizeof(toy_head), 0, 200, RAW_BE)
+      || write_sectors("bincue-3.wav", 200, 100, RAW_LE, true)
+      || write_sectors("bincue-4.bin", 300, 20, RAW_BE, false)
+      || write_file("bincue-2.bin", toy_head, sizeof(toy_head), 320, 50,
+                    RAW_BE))
+    return 1;
+  p_cdio = open_toc(toc);
+  if (!p_cdio) {
+    printf("Incorrect: a TOC file doesn't open with a decoder.\n");
+    return 1;
+  }
+  for (i = 0; i < 6; i++) {
+    const lsn_t lsn = cdio_get_track_lsn(p_cdio, i < 5 ? i + 1
+                                         : CDIO_CDROM_LEADOUT_TRACK);
+    if (start[i] != lsn) {
+      printf("Incorrect: TOC file: track %d at %ld, not %ld.\n", i + 1,
+             (long) lsn, (long) start[i]);
+      ret = 1;
+    }
+  }
+  ret |= reads(p_cdio, 0, 3);
+  ret |= reads(p_cdio, 195, 10);
+  ret |= reads(p_cdio, 270, 10);
+  ret |= reads(p_cdio, 295, 10);
+  ret |= reads(p_cdio, 315, 10);
+  ret |= reads(p_cdio, 360, 10);
+
+  /* Any bytes of a sector, not whole samples only: from the second one of
+     sector 322's LSN, 0x142, on. */
+  for (i = 1; i < 4; i++) {
+    const int n = 2000 + i;
+    if (0 > cdio_lseek(p_cdio, 322 * CDIO_CD_FRAMESIZE_RAW + i, SEEK_SET)
+        || n > CDIO_CD_FRAMESIZE_RAW || n != cdio_read(p_cdio, buf + i, n)) {
+      printf("Incorrect: TOC file: no read from byte %d.\n", i);
+      ret = 1;
+      continue;
+    }
+    for (k = i; k < i + n; k++)
+      if (buf[k] != (k < 4 ? (322 >> (8 * k)) & 0xFF : 322 & 0xFF)) {
+        printf("Incorrect: TOC file: from byte %d, byte %d is %d.\n", i, k,
+               buf[k]);
+        ret = 1;
+        break;
+      }
+  }
+  cdio_destroy(p_cdio);
+  if (0 != toy.open) {
+    printf("Incorrect: TOC file: %d files left open.\n", toy.open);
+    ret = 1;
+  }
+
+  /* Audio, but no decoder takes it: not raw samples. The last three are. */
+  for (k = 0; k < 3; k++) memcpy(mp3 + k * 626, "\xFF\xFB\xB0\x44", 4);
+  memcpy(mp3_two, mp3, 626 + 4);
+  for (k = 0; k < (int) sizeof(quiet); k += 2) {
+    quiet[k]   = 0xFF;              /* -5 and -6, big-endian */
+    quiet[k+1] = k % 4 ? 0xFA : 0xFB;
+  }
+  for (i = 0; i < (int) (sizeof(others) / sizeof(others[0])); i++) {
+    if (write_file("bincue-4.bin", others[i].p_head, others[i].i_size,
+                   300, 20, RAW_LE))
+      return 1;
+    p_cdio = open_toc(toc);
+    if ((NULL != p_cdio) != others[i].b_raw) {
+      printf("Incorrect: TOC file: %s is %s.\n", others[i].psz_what,
+             p_cdio ? "read as raw" : "refused");
+      ret = 1;
+    }
+    if (p_cdio) cdio_destroy(p_cdio);
+  }
+  return ret;
+}
+
 int
 main(int argc, const char *argv[])
 {
@@ -378,6 +503,7 @@ main(int argc, const char *argv[])
   if (enter_test_dir("bincue_decoder.d")) return 1;
   ret = check_reads();
   ret |= check_refused();
+  ret |= check_toc();
   ret |= check_full();
   remove_files();
   return ret;

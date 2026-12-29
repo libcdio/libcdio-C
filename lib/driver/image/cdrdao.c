@@ -63,6 +63,7 @@
 #include "image.h"
 #include "cdio_assert.h"
 #include "_cdio_stdio.h"
+#include "audio_file.h"
 
 /* reader */
 
@@ -446,6 +447,61 @@ track_data_lba (_img_private_t *cd, int i_track)
   return prev->start_lba + prev->sec_count;
 }
 
+/* cdrdao has raw audio big-endian, in a FILE and, as it writes audio with
+   sub-channel data, in a DATAFILE. A WAVE file is little-endian. */
+static void
+set_byte_order (track_info_t *p_track)
+{
+  char header[12];
+
+  p_track->big_endian = TRACK_FORMAT_AUDIO == p_track->track_format
+    && p_track->blocksize >= CDIO_CD_FRAMESIZE_RAW;
+  if (p_track->big_endian
+      && sizeof(header) == cdio_stream_read (p_track->data_source, header,
+					     sizeof(header), 1)
+      && 0 == memcmp (header, "RIFF", 4)
+      && 0 == memcmp (header + 8, "WAVE", 4))
+    p_track->big_endian = false;
+}
+
+/* Open p_track's FILE: an audio track's may be a WAVE file, or one that a
+   decoder of the program's reads; else it is the sectors as they are.
+   Audio that is neither would be read as noise, so it is refused. */
+static bool
+open_track_file (track_info_t *p_track, cdio_log_level_t log_level)
+{
+  if (TRACK_FORMAT_AUDIO == p_track->track_format
+      && CDIO_CD_FRAMESIZE_RAW == p_track->blocksize) {
+    const char *psz_format;
+
+    switch (cdio_open_audio_file (p_track->filename, &p_track->data_source,
+				  log_level)) {
+    case CDIO_AUDIO_OPENED:
+      p_track->big_endian = false;
+      return true;
+    case CDIO_AUDIO_NOT_MINE:
+      break;
+    default:
+      return false;
+    }
+    psz_format = cdio_audio_file_format (p_track->filename);
+    if (psz_format && 0 == strcmp (psz_format, "WAVE")) {
+      cdio_log (log_level, "%s: %s", p_track->filename,
+		cdio_why_not_wave (p_track->filename));
+      return false;
+    } else if (psz_format) {
+      cdio_log (log_level, "%s: there is no decoder for %s files",
+		p_track->filename, psz_format);
+      return false;
+    }
+  }
+  p_track->data_source = cdio_stdio_new (p_track->filename);
+  if (NULL == p_track->data_source)
+    return false;
+  set_byte_order (p_track);
+  return true;
+}
+
 /* Place track i_track, whose data is i_start sectors into its FILE. */
 static void
 place_file_track (_img_private_t *cd, int i_track, lba_t i_start)
@@ -482,23 +538,6 @@ place_file_track (_img_private_t *cd, int i_track, lba_t i_start)
     p_track->data_lba  = p_track->start_lba;
   }
   cdio_lba_to_msf(p_track->start_lba, &p_track->start_msf);
-}
-
-/* cdrdao has raw audio big-endian, in a FILE and, as it writes audio with
-   sub-channel data, in a DATAFILE. A WAVE file is little-endian. */
-static void
-set_byte_order (track_info_t *p_track)
-{
-  char header[12];
-
-  p_track->big_endian = TRACK_FORMAT_AUDIO == p_track->track_format
-    && p_track->blocksize >= CDIO_CD_FRAMESIZE_RAW;
-  if (p_track->big_endian
-      && sizeof(header) == cdio_stream_read (p_track->data_source, header,
-					     sizeof(header), 1)
-      && 0 == memcmp (header, "RIFF", 4)
-      && 0 == memcmp (header + 8, "WAVE", 4))
-    p_track->big_endian = false;
 }
 
 static bool
@@ -961,14 +1000,13 @@ parse_tocfile (_img_private_t *cd, const char *psz_cue_name)
 	      free_track_file(&cd->tocent[i_track]);
 	      cd->tocent[i_track].filename = strdup (psz_filename);
 	      /* To do: do something about reusing existing files. */
-	      if (!(cd->tocent[i_track].data_source = cdio_stdio_new (psz_filename))) {
+	      if (!open_track_file (&cd->tocent[i_track], log_level)) {
 		cdio_log (log_level,
 			  "%s line %d: can't open file `%s' for reading",
 			   psz_cue_name, i_line, psz_field);
 		free(psz_filename);
 		goto err_exit;
 	      }
-	      set_byte_order (&cd->tocent[i_track]);
 	    } else {
 	      CdioDataSource_t *s = cdio_stdio_new (psz_filename);
 	      if (!s) {

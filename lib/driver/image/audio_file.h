@@ -34,4 +34,8 @@ cdio_open_audio_file(const char *psz_file, CdioDataSource_t **pp_source,
 /* Why a file is no WAVE file that libcdio reads, for a message. */
 CDIO_PRIVATE const char *cdio_why_not_wave(const char *psz_file);
 
+/* The name of the format of a file that is audio but not raw samples, or
+   NULL. It knows the more common ones only. */
+CDIO_PRIVATE const char *cdio_audio_file_format(const char *psz_file);
+
 #endif /* CDIO_DRIVER_AUDIO_FILE_H_ */
