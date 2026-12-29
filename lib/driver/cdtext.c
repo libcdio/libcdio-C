@@ -588,6 +588,26 @@ cdtext_set(cdtext_t *p_cdtext, cdtext_field_t key, const uint8_t *value,
     p_cdtext->block[p_cdtext->block_i].track[track].field[key] = strdup((const char *)value);
 }
 
+/*
+  A drive may say it has more than was asked for, or more than when asked
+  before.  Callers go by the header, as they aren't told i_size.
+*/
+void
+cdtext_limit_reply (uint8_t *p_reply, size_t i_size)
+{
+  const size_t i_claimed = (p_reply[0] << 8) + p_reply[1];
+
+  if (i_claimed + 2 > i_size) {
+    /* The length counts the two header bytes after it */
+    const size_t i_len = 2 + (i_size - 4) / CDTEXT_LEN_PACK * CDTEXT_LEN_PACK;
+
+    cdio_warn("CD-Text reply of %u bytes, with room for %u",
+              (unsigned int) i_claimed + 2, (unsigned int) i_size);
+    p_reply[0] = (i_len >> 8) & 0xff;
+    p_reply[1] = i_len & 0xff;
+  }
+}
+
 #define CDTEXT_COMPARE_CHAR(buf, c, db) ((buf)[0] == c && (! db || (buf)[1] == c) )
 
 /**

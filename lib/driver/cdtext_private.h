@@ -137,6 +137,12 @@ struct cdtext_s {
 CDIO_PRIVATE int cdtext_read_pack (cdtext_pack_t *pack, const uint8_t *data);
 
 /**
+  Make the header of a drive's CD-TEXT reply claim no more packs than
+  there is room for in the i_size (at least 4) bytes of p_reply.
+*/
+CDIO_PRIVATE void cdtext_limit_reply (uint8_t *p_reply, size_t i_size);
+
+/**
   returns enum of field if key is a CD-Text keyword,
   returns CDTEXT_FIELD_INVALID otherwise.
 */

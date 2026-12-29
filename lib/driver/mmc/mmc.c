@@ -1135,6 +1135,7 @@ mmc_read_cdtext (const CdIo_t *p_cdio)
   unsigned char * wdata;
   int           i_status;
   unsigned int  i_cdtext;
+  unsigned int  i_size;
 
   if ( ! p_cdio )
     return NULL;
@@ -1153,9 +1154,12 @@ mmc_read_cdtext (const CdIo_t *p_cdio)
   else
       i_cdtext += 2; /* data length does not include the data length field */
 
-  wdata = malloc(i_cdtext); /* is zeroed in mmc_toc_read_cdtext */
+  i_size = i_cdtext;
+  wdata = malloc(i_size); /* is zeroed in mmc_toc_read_cdtext */
+  if (NULL == wdata)
+    return NULL;
 
-  /* Read all of it */
+  /* Read all of it. This sets i_cdtext to what the drive has now. */
   i_status = mmc_read_toc_cdtext(p_cdio, &i_cdtext, wdata, 0);
 
   if (i_status != DRIVER_OP_SUCCESS) {
@@ -1163,6 +1167,7 @@ mmc_read_cdtext (const CdIo_t *p_cdio)
       return NULL;
   }
 
+  cdtext_limit_reply(wdata, i_size);
   return wdata;
 }
 
