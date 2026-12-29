@@ -1608,6 +1608,7 @@ read_cdtext_osx(void *p_user_data)
     return NULL;
   }
 
+  cdtext_limit_reply( data, size );
   return data;
 }
 

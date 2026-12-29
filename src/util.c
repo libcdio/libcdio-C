@@ -186,26 +186,30 @@ print_mmc_drive_features(CdIo_t *p_cdio)
 {
 
   int i_status;                  /* Result of SCSI MMC command */
-  uint8_t buf[65530] = { 0, };     /* Place to hold returned data */
+  enum { REPLY_MAX = 65530 };
+  /* Place to hold returned data, with room after it for the rest of a
+     feature (up to 259 bytes) that begins in its last byte */
+  uint8_t buf[REPLY_MAX + 259] = { 0, };
   mmc_cdb_t cdb = {{0, }};       /* Command Descriptor Block */
 
   CDIO_MMC_SET_COMMAND(cdb.field, CDIO_MMC_GPCMD_GET_CONFIGURATION);
-  CDIO_MMC_SET_LEN16(cdb.field, 7, sizeof(buf));
+  CDIO_MMC_SET_LEN16(cdb.field, 7, REPLY_MAX);
   cdb.field[1] = CDIO_MMC_GET_CONF_ALL_FEATURES;
   cdb.field[3] = 0x0;
 
-  i_status = mmc_run_cmd(p_cdio, 0, &cdb, SCSI_MMC_DATA_READ, sizeof(buf),
+  i_status = mmc_run_cmd(p_cdio, 0, &cdb, SCSI_MMC_DATA_READ, REPLY_MAX,
 			 &buf);
   if (i_status == 0) {
     uint8_t *p;
     uint32_t i_data;
-    uint8_t *p_max = buf + sizeof(buf);
 
-    i_data  = (unsigned int) CDIO_MMC_GET_LEN32(buf);
+    i_data  = CDIO_MMC_GET_LEN32(buf);
+    if (i_data > REPLY_MAX)
+      i_data = REPLY_MAX;
 
     /* set to first sense feature code, and then walk through the masks */
     p = buf + 8;
-    while( (p < &(buf[i_data])) && (p < p_max) ) {
+    while( p < &(buf[i_data]) ) {
       uint16_t i_feature;
       uint8_t i_feature_additional = p[3];
 

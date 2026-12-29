@@ -18,6 +18,7 @@ driver_tests = {
   'logger': [],
   'mmc_blocksize': [],
   'mmc_read': [],
+  'mmc_reply': [],
   'mmc_timeout': [],
   'mmc_write': [],
   'nrg': ['helper.c'],

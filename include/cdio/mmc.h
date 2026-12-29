@@ -523,7 +523,7 @@ typedef struct mmc_cdb_s {
   (p[0]<<8) + p[1]
 
 #define CDIO_MMC_GET_LEN32(p) \
-  (p[0] << 24) + (p[1] << 16) + (p[2] << 8) + p[3];
+  ((uint32_t) p[0] << 24) + (p[1] << 16) + (p[2] << 8) + p[3];
 
 #define CDIO_MMC_SET_LEN16(cdb, pos, len)       \
   cdb[pos  ] = (len >>  8) & 0xff;              \
