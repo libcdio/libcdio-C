@@ -1307,24 +1307,25 @@ mmc_have_interface( CdIo_t *p_cdio, cdio_mmc_feature_interface_t e_interface )
   i_status = mmc_run_cmd(p_cdio, 0, &cdb, SCSI_MMC_DATA_READ, sizeof(buf),
                          &buf);
   if (DRIVER_OP_SUCCESS == i_status) {
-    uint8_t *p;
+    unsigned int i_pos;
     uint32_t i_data;
-    uint8_t *p_max = buf + 65530;
 
-    i_data = (unsigned int) CDIO_MMC_GET_LEN32(buf);
+    /* The length doesn't count its own 4 bytes. The drive may have more
+       than it was asked for. */
+    i_data = CDIO_MMC_GET_LEN32(buf);
+    i_data = i_data > sizeof(buf) - 4 ? sizeof(buf) : i_data + 4;
+
     /* set to first sense feature code, and then walk through the masks */
-    p = buf + 8;
-    while( (p < &(buf[i_data])) && (p < p_max) ) {
+    for (i_pos = 8; i_pos + 4 <= i_data; i_pos += buf[i_pos + 3] + 4) {
+      const uint8_t *p = buf + i_pos;
       uint16_t i_feature;
-      uint8_t i_feature_additional = p[3];
 
       i_feature = CDIO_MMC_GET_LEN16(p);
-      if (CDIO_MMC_FEATURE_CORE == i_feature) {
-        uint8_t *q = p+4;
+      if (CDIO_MMC_FEATURE_CORE == i_feature && i_pos + 8 <= i_data) {
+        const uint8_t *q = p+4;
         uint32_t i_interface_standard = CDIO_MMC_GET_LEN32(q);
         if (e_interface == i_interface_standard) return yep;
       }
-      p += i_feature_additional + 4;
     }
     return nope;
   } else
