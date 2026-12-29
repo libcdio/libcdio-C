@@ -676,7 +676,7 @@ parse_nrg (_img_private_t *p_env, const char *psz_nrg_name,
 	}
       case NERO_ID:
       case NER5_ID:
-	cdio_error ("unexpected nrg magic ID NER%c detected",
+	cdio_log (log_level, "unexpected nrg magic ID NER%c detected",
 		    opcode==NERO_ID ? 'O': '5');
 	free(footer_buf);
 	return false;
