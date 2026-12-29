@@ -1412,13 +1412,14 @@ _fs_iso_stat_traverse (iso9660_t *p_iso, const iso9660_stat_t *_root,
     return NULL;
   }
 
-  for (offset = 0; offset < (blocks * ISO_BLOCKSIZE);
-       offset += iso9660_get_dir_len(p_iso9660_dir))
+  while (offset < (blocks * ISO_BLOCKSIZE))
     {
       p_iso9660_dir = (void *) &_dirbuf[offset];
 
       if (iso9660_check_dir_block_end(p_iso9660_dir, &offset))
 	continue;
+
+      offset += iso9660_get_dir_len(p_iso9660_dir);
 
       p_stat = _iso9660_dir_to_statbuf (p_iso9660_dir, p_stat, p_iso,
 					p_iso->b_xa, p_iso->u_joliet_level);
