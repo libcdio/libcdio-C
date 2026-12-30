@@ -595,6 +595,52 @@ out:
   return ret;
 }
 
+/* The components of a link are separated where one SL entry ends and the
+   next begins, unless the component itself is continued or is the root. */
+static int
+check_split_symlink(void)
+{
+  static const struct {
+    uint8_t su[24];
+    unsigned len;
+    const char *psz_target;
+  } tests[] = {
+    { { 'S', 'L', 9, 1, 1, 0, 2, 'a', 'b', 'S', 'L', 8, 1, 0, 0, 1, 'c' },
+      17, "ab/c" },
+    { { 'S', 'L', 9, 1, 1, 1, 2, 'a', 'b', 'S', 'L', 8, 1, 0, 0, 1, 'c' },
+      17, "abc" },
+    { { 'S', 'L', 7, 1, 1, 8, 0, 'S', 'L', 8, 1, 0, 0, 1, 'c' },
+      15, "/c" },
+    { { 'S', 'L', 7, 1, 1, 4, 0, 'S', 'L', 8, 1, 0, 0, 1, 'c' },
+      15, "../c" },
+  };
+  unsigned i;
+
+  for (i = 0; i < sizeof(tests) / sizeof(tests[0]); i++) {
+    uint8_t dir[ISO_BLOCKSIZE] = {0};
+    char psz_tmp[64 + L_tmpnam];
+    iso9660_t *p_iso;
+    bool b_ok = false;
+
+    add_su_record(dir, add_root_dots(dir), 31, 0, 0, "L;1", 3,
+                  tests[i].su, tests[i].len);
+    if (write_test_image(psz_tmp, "libcdio-rr-split-XXXXXX", dir) == 0) {
+      p_iso = iso9660_open_ext(psz_tmp, ISO_EXTENSION_ALL);
+      if (p_iso) {
+        b_ok = has_symlink(iso9660_ifs_readdir(p_iso, "/"),
+                           tests[i].psz_target);
+        iso9660_close(p_iso);
+      }
+    }
+    remove(psz_tmp);
+    if (!b_ok) {
+      fprintf(stderr, "Did not read the link to %s\n", tests[i].psz_target);
+      return 1;
+    }
+  }
+  return 0;
+}
+
 /* An SL entry whose only component has an unknown flag stores nothing. */
 static int
 check_unknown_symlink_component(void)
@@ -1273,6 +1319,11 @@ main(int argc, const char *argv[])
   if (check_continuation() != 0) {
     fprintf(stderr, "A Rock Ridge continuation block was not read\n");
     return 21;
+  }
+
+  if (check_split_symlink() != 0) {
+    fprintf(stderr, "A symlink split over SL entries is wrong\n");
+    return 22;
   }
 
   return 0;

@@ -74,9 +74,7 @@ realloc_symlink(/*in/out*/ iso9660_stat_t *p_stat, uint8_t i_grow)
 
   psz_newsymlink = (char *) calloc(1, 2*i_needed);
   if (!psz_newsymlink) return false;
-  /* The length can be ahead of the buffer: an SL record that is
-     continued counts the separator before it allocates it, and the
-     buffer can be missing altogether when no component was stored. */
+  /* The buffer is missing when no component was stored yet. */
   if (p_stat->rr.psz_symlink != NULL) {
     const int i_copy = p_stat->rr.i_symlink < p_stat->rr.i_symlink_max
       ? p_stat->rr.i_symlink : p_stat->rr.i_symlink_max;
@@ -382,8 +380,13 @@ repeat:
 	    p_sl = (iso_rock_sl_part_t *) (((char *) p_sl) + p_sl->len + 2);
 
 	    if (slen < 2) {
-	      if (((rr->u.SL.flags & 1) != 0) && ((p_oldsl->flags & 1) == 0))
-		p_stat->rr.i_symlink += 1;
+	      /* The next SL entry starts a new component. */
+	      if (!rootflag && (rr->u.SL.flags & 1) != 0
+		  && (p_oldsl->flags & 1) == 0) {
+		if (!realloc_symlink(p_stat, 1))
+		  goto out;
+		p_stat->rr.psz_symlink[p_stat->rr.i_symlink++] = '/';
+	      }
 	      break;
 	    }
 
