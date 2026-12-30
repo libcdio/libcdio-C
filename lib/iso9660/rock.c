@@ -39,6 +39,7 @@
 #endif
 
 #include <cdio/iso9660.h>
+#include <cdio/read.h>
 #include <cdio/logging.h>
 #include <cdio/bytesex.h>
 #include "filemode.h"
@@ -168,6 +169,23 @@ is_rr_dd_enabled(void * p_image) {
   if (!p_header)
     return false;
   return !(p_header->u_flags & CDIO_HEADER_FLAGS_DISABLE_RR_DD);
+}
+
+/* Reads one block for a CE entry. p_header is the start of an iso9660_t
+   or a CdIo_t. */
+static bool
+read_continuation(const cdio_header_t *p_header, uint8_t *p_buf,
+		  uint32_t i_extent)
+{
+  if (!p_header || i_extent > INT32_MAX)
+    return false;
+  if (p_header->u_type == CDIO_HEADER_TYPE_CDIO)
+    return DRIVER_OP_SUCCESS
+      == cdio_read_data_sectors((const CdIo_t *) p_header, p_buf,
+				(lsn_t) i_extent, ISO_BLOCKSIZE, 1);
+  return ISO_BLOCKSIZE
+    == iso9660_iso_seek_read((const iso9660_t *) p_header, p_buf,
+			     (lsn_t) i_extent, 1);
 }
 
 /**
@@ -448,7 +466,7 @@ repeat:
       buffer = calloc(1, ISO_BLOCKSIZE);
       if (!buffer)
 	  goto out;
-      if (iso9660_iso_seek_read(p_image, buffer, cont_extent, 1) != ISO_BLOCKSIZE)
+      if (!read_continuation(p_image, buffer, cont_extent))
 	  goto out;
       chr = &buffer[cont_offset];
       len = cont_size;
