@@ -28,6 +28,7 @@
 #include <cdio/cdio.h>
 #include <cdio/logging.h>
 #include <cdio/iso9660.h>
+#include <cdio/ds.h>
 #ifdef HAVE_STDIO_H
 #include <stdio.h>
 #endif
@@ -149,5 +150,9 @@ void report (FILE *stream, const char *psz_format, ...);
 void print_fs_attrs(iso9660_stat_t *p_statbuf, bool b_rock, bool b_xa,
 		    const char *psz_name_untranslated,
 		    const char *psz_name_translated);
+
+/* Return true only the first time a directory sector is encountered.
+   The caller owns visited and frees it with _cdio_list_free(). */
+bool mark_directory_visited(CdioList_t *visited, uint32_t sector);
 
 #endif /* UTIL_H */
