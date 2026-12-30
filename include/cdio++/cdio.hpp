@@ -103,15 +103,17 @@ void possible_throw_device_exception(driver_return_code_t drc);
 class CdioCDText
 {
 public:
-  /* Own cdtext unless take_ownership is false. A NULL argument creates
-     a new object which this wrapper always owns. */
-  CdioCDText(cdtext_t *cdtext, bool take_ownership = true)
-    : owns_cdtext(take_ownership || NULL == cdtext)
+  /* Create an object owned by this wrapper. */
+  CdioCDText()
+    : p_cdtext(cdtext_init()), owns_cdtext(true)
   {
-    if (NULL == cdtext)
-      cdtext = cdtext_init();
+  }
 
-    p_cdtext = cdtext;
+  /* Borrow cdtext, including NULL. Its owner must keep it alive while
+     this wrapper is used. */
+  explicit CdioCDText(cdtext_t *cdtext)
+    : p_cdtext(cdtext), owns_cdtext(false)
+  {
   }
 
   ~CdioCDText()
@@ -125,6 +127,9 @@ public:
 #include "cdtext.hpp"
 
 private:
+  CdioCDText(const CdioCDText &);
+  CdioCDText &operator=(const CdioCDText &);
+
   cdtext_t *p_cdtext;
   bool owns_cdtext;
 };

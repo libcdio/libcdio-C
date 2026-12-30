@@ -184,5 +184,5 @@ CdioCDText *getCdtext ()
   if (NULL == cdtext)
     return (CdioCDText *) NULL;
   else
-    return new CdioCDText(cdtext, false);
+    return new CdioCDText(cdtext);
 }
