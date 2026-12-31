@@ -131,7 +131,7 @@ mmc_get_drive_cap_buf(const uint8_t *p,
   if (p[3] & 0x02) *p_write_cap |= CDIO_DRIVE_CAP_WRITE_CD_RW;
   if (p[3] & 0x10) *p_write_cap |= CDIO_DRIVE_CAP_WRITE_DVD_R;
   if (p[3] & 0x20) *p_write_cap |= CDIO_DRIVE_CAP_WRITE_DVD_RAM;
-  if (p[4] & 0x80) *p_misc_cap  |= CDIO_DRIVE_CAP_WRITE_BURN_PROOF;
+  if (p[4] & 0x80) *p_write_cap |= CDIO_DRIVE_CAP_WRITE_BURN_PROOF;
 
   /* Misc */
   if (p[4] & 0x40) *p_misc_cap  |= CDIO_DRIVE_CAP_MISC_MULTI_SESSION;

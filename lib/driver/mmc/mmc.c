@@ -900,8 +900,103 @@ mmc_get_discmode( const CdIo_t *p_cdio )
   return CDIO_DISC_MODE_NO_INFO;
 }
 
+/* What a feature says a drive can do. i_mask is for the first byte after
+   the feature's header, with 0 for what having the feature says.
+
+   DVD+RW and DVD+R may be there for drives that only read them, which is
+   why their mask, and why the profile list isn't used. */
+static const struct {
+  uint16_t i_feature;
+  uint8_t  i_mask;
+  enum { CAP_READ, CAP_WRITE, CAP_MISC } e_kind;
+  uint32_t i_cap;
+} feature_caps[] = {
+  { CDIO_MMC_FEATURE_REMOVABLE_MEDIUM, 0x01,
+    CAP_MISC,  CDIO_DRIVE_CAP_MISC_LOCK },
+  { CDIO_MMC_FEATURE_REMOVABLE_MEDIUM, 0x08,
+    CAP_MISC,  CDIO_DRIVE_CAP_MISC_EJECT },
+  { CDIO_MMC_FEATURE_REMOVABLE_MEDIUM, 0x10,
+    CAP_MISC,  CDIO_DRIVE_CAP_MISC_CLOSE_TRAY },
+  { CDIO_MMC_FEATURE_MULTI_READ, 0,
+    CAP_READ,  CDIO_DRIVE_CAP_READ_CD_R | CDIO_DRIVE_CAP_READ_CD_RW },
+  { CDIO_MMC_FEATURE_CD_READ, 0,
+    CAP_READ,  CDIO_DRIVE_CAP_READ_CD_DA | CDIO_DRIVE_CAP_READ_MODE2_FORM1
+               | CDIO_DRIVE_CAP_READ_MODE2_FORM2 },
+  { CDIO_MMC_FEATURE_CD_READ, 0x02,
+    CAP_READ,  CDIO_DRIVE_CAP_READ_C2_ERRS },
+  { CDIO_MMC_FEATURE_DVD_READ, 0,
+    CAP_READ,  CDIO_DRIVE_CAP_READ_DVD_ROM },
+  { CDIO_MMC_FEATURE_DVD_PRW, 0x01,
+    CAP_WRITE, CDIO_DRIVE_CAP_WRITE_DVD_RPW },
+  { CDIO_MMC_FEATURE_DVD_PR, 0x01,
+    CAP_WRITE, CDIO_DRIVE_CAP_WRITE_DVD_PR },
+  { CDIO_MMC_FEATURE_CD_TAO, 0,
+    CAP_WRITE, CDIO_DRIVE_CAP_WRITE_CD_R },
+  { CDIO_MMC_FEATURE_CD_TAO, 0x02,
+    CAP_WRITE, CDIO_DRIVE_CAP_WRITE_CD_RW },
+  { CDIO_MMC_FEATURE_DVD_R_RW_WRITE, 0,
+    CAP_WRITE, CDIO_DRIVE_CAP_WRITE_DVD_R },
+  { CDIO_MMC_FEATURE_DVD_R_RW_WRITE, 0x02,
+    CAP_WRITE, CDIO_DRIVE_CAP_WRITE_DVD_RW },
+  { CDIO_MMC_FEATURE_CDDA_EXT_PLAY, 0,
+    CAP_READ,  CDIO_DRIVE_CAP_READ_AUDIO },
+  { CDIO_MMC_FEATURE_RT_STREAMING, 0x08,
+    CAP_MISC,  CDIO_DRIVE_CAP_MISC_SELECT_SPEED },
+};
+
+/* Add what the drive's features say it can do. Returns false, and adds
+   nothing, if it doesn't tell its features, as drives from before MMC-2
+   don't. */
+static bool
+add_feature_caps(const CdIo_t *p_cdio,
+                 /*in/out*/ cdio_drive_read_cap_t  *p_read_cap,
+                 /*in/out*/ cdio_drive_write_cap_t *p_write_cap,
+                 /*in/out*/ cdio_drive_misc_cap_t  *p_misc_cap)
+{
+  mmc_cdb_t cdb = {{0, }};
+  /* Older drives only heed the low byte of a length, so don't have it 0. */
+  uint8_t buf[2044] = { 0, };
+  uint32_t i_data;
+  unsigned int i_pos, i;
+
+  CDIO_MMC_SET_COMMAND(cdb.field, CDIO_MMC_GPCMD_GET_CONFIGURATION);
+  cdb.field[1] = CDIO_MMC_GET_CONF_ALL_FEATURES;
+  CDIO_MMC_SET_LEN16(cdb.field, 7, sizeof(buf));
+  if (DRIVER_OP_SUCCESS != mmc_run_cmd(p_cdio, mmc_timeout_ms, &cdb,
+                                       SCSI_MMC_DATA_READ, sizeof(buf), buf))
+    return false;
+
+  /* The length doesn't count its own 4 bytes. The drive may have more
+     than it was asked for, or say that all went well and send nothing. */
+  i_data = CDIO_MMC_GET_LEN32(buf);
+  i_data = i_data > sizeof(buf) - 4 ? sizeof(buf) : i_data + 4;
+  if (i_data < 8 + 4) return false;
+
+  for (i_pos = 8; i_pos + 4 <= i_data; i_pos += buf[i_pos + 3] + 4) {
+    const uint8_t *p = buf + i_pos;
+    const uint16_t i_feature = CDIO_MMC_GET_LEN16(p);
+    const uint8_t i_bits = p[3] > 0 && i_pos + 4 < i_data ? p[4] : 0;
+
+    for (i = 0; i < sizeof(feature_caps) / sizeof(feature_caps[0]); i++) {
+      if (feature_caps[i].i_feature != i_feature) continue;
+      if (feature_caps[i].i_mask && !(feature_caps[i].i_mask & i_bits))
+        continue;
+      switch (feature_caps[i].e_kind) {
+      case CAP_READ:  *p_read_cap  |= feature_caps[i].i_cap; break;
+      case CAP_WRITE: *p_write_cap |= feature_caps[i].i_cap; break;
+      case CAP_MISC:  *p_misc_cap  |= feature_caps[i].i_cap; break;
+      }
+    }
+  }
+  return true;
+}
+
 /**
-   Get drive capabilities for a device.
+   Get drive capabilities for a device, from its capabilities mode page
+   and its features. The page was last defined in MMC-3 and doesn't know
+   DVD-RW, DVD+R and DVD+RW, and newer drives may not have it. Drives
+   from before MMC-2 only have the page.
+
    @param p_cdio the CD object to be acted upon.
    @return the drive capabilities.
 */
@@ -920,6 +1015,10 @@ mmc_get_drive_cap (CdIo_t *p_cdio,
   int page = CDIO_MMC_ALL_PAGES;
 
   if ( ! p_cdio )  return;
+
+  *p_read_cap  = 0;
+  *p_write_cap = 0;
+  *p_misc_cap  = 0;
  retry:
 
   /* In the first run we run MODE SENSE 10 we are trying to get the
@@ -944,10 +1043,6 @@ mmc_get_drive_cap (CdIo_t *p_cdio,
     uint8_t *p;
     uint8_t *p_max = buf + 256;
 
-    *p_read_cap  = 0;
-    *p_write_cap = 0;
-    *p_misc_cap  = 0;
-
     /* set to first sense mask, and then walk through the masks */
     p = buf + 8;
     while( (p < &(buf[2+i_data])) && (p < p_max) )       {
@@ -968,8 +1063,11 @@ mmc_get_drive_cap (CdIo_t *p_cdio,
 	}
       p += (p[1] + 2);
     }
-  } else {
-    cdio_info("%s: %s\n", "error in MODE_SELECT", strerror(errno));
+  }
+
+  if (!add_feature_caps(p_cdio, p_read_cap, p_write_cap, p_misc_cap)
+      && DRIVER_OP_SUCCESS != i_status) {
+    cdio_info("%s: %s\n", "error in MODE_SENSE", strerror(errno));
     *p_read_cap  = CDIO_DRIVE_CAP_ERROR;
     *p_write_cap = CDIO_DRIVE_CAP_ERROR;
     *p_misc_cap  = CDIO_DRIVE_CAP_ERROR;

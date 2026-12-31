@@ -17,6 +17,7 @@ driver_tests = {
   'haiku': [],
   'logger': [],
   'mmc_blocksize': [],
+  'mmc_drive_cap': [],
   'mmc_read': [],
   'mmc_reply': [],
   'mmc_timeout': [],

@@ -103,7 +103,7 @@ extern "C" {
        @param p_misc_cap  list of miscellaneous capabilities (that are neither
        read nor write related) that are set on return
     */
-    void mmc_get_drive_cap ( CdIo_t *p_cdio,
+    CDIO_PUBLIC void mmc_get_drive_cap ( CdIo_t *p_cdio,
                              /*out*/ cdio_drive_read_cap_t  *p_read_cap,
                              /*out*/ cdio_drive_write_cap_t *p_write_cap,
                              /*out*/ cdio_drive_misc_cap_t  *p_misc_cap);

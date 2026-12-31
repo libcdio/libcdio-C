@@ -394,10 +394,8 @@ print_drive_capabilities(cdio_drive_read_cap_t  i_read_cap,
     report( stdout, _("Can detect if CD changed                  : %s\n"),
 	   i_misc_cap & CDIO_DRIVE_CAP_MISC_MEDIA_CHANGED ? "Yes" : "No" );
 #endif
-    report( stdout, _("Can read multiple sessions (e.g. PhotoCD) : %s\n"),
+    report( stdout, _("Can read multiple sessions (e.g. PhotoCD) : %s\n\n"),
 	   i_misc_cap & CDIO_DRIVE_CAP_MISC_MULTI_SESSION ? "Yes" : "No" );
-    report( stdout, _("Can hard reset device                     : %s\n\n"),
-	   i_misc_cap & CDIO_DRIVE_CAP_MISC_RESET        ? "Yes" : "No" );
   }
 
 
@@ -448,6 +446,8 @@ print_drive_capabilities(cdio_drive_read_cap_t  i_read_cap,
 	   i_write_cap & CDIO_DRIVE_CAP_WRITE_CD_RW      ? "Yes" : "No" );
     report( stdout, _("  Can write DVD-R                         : %s\n"),
 	   i_write_cap & CDIO_DRIVE_CAP_WRITE_DVD_R      ? "Yes" : "No" );
+    report( stdout, _("  Can write DVD+R                         : %s\n"),
+	   i_write_cap & CDIO_DRIVE_CAP_WRITE_DVD_PR     ? "Yes" : "No" );
     report( stdout, _("  Can write DVD-RAM                       : %s\n"),
 	   i_write_cap & CDIO_DRIVE_CAP_WRITE_DVD_RAM    ? "Yes" : "No" );
     report( stdout, _("  Can write DVD-RW                        : %s\n"),
