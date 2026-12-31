@@ -515,6 +515,132 @@ out:
   return ret;
 }
 
+/* Whether the listing has one symlink, to psz_target. Frees the listing. */
+static bool
+has_symlink(CdioISO9660FileList_t *entries, const char *psz_target)
+{
+  CdioListNode_t *node;
+  int links = 0;
+  bool b_match = false;
+
+  if (!entries)
+    return false;
+  _CDIO_LIST_FOREACH (node, entries) {
+    iso9660_stat_t *p_stat = _cdio_list_node_data(node);
+    if (p_stat->rr.psz_symlink) {
+      links++;
+      b_match = 0 == strcmp(p_stat->rr.psz_symlink, psz_target);
+    }
+  }
+  iso9660_filelist_free(entries);
+  return b_match && links == 1;
+}
+
+/* A CE entry's block is read from an ISO 9660 image and from a CD image. */
+static int
+check_continuation(void)
+{
+  uint8_t dir[ISO_BLOCKSIZE] = {0};
+  uint8_t ce[28] = { 'C', 'E', 28, 1 };
+  char psz_tmp[64 + L_tmpnam];
+  char psz_cue[sizeof(psz_tmp) + 4] = "";
+  iso9660_t *p_iso = NULL;
+  CdIo_t *p_cdio = NULL;
+  FILE *fp = NULL;
+  unsigned offset;
+  int ret = 1;
+
+  put_733(ce + 4, 30);
+  put_733(ce + 12, 100);
+  put_733(ce + 20, sizeof(sl_x));
+  offset = add_su_record(dir, add_root_dots(dir), 31, 0, 0, "L;1", 3,
+                         ce, sizeof(ce));
+  /* This one's block is past the end of the image. */
+  put_733(ce + 4, 0xfffffff0U);
+  add_su_record(dir, offset, 31, 0, 0, "M;1", 3, ce, sizeof(ce));
+  if (write_test_image(psz_tmp, "libcdio-rr-ce-XXXXXX", dir) != 0)
+    goto out;
+
+  fp = fopen(psz_tmp, "r+b");
+  if (!fp || fseek(fp, 30 * ISO_BLOCKSIZE + 100, SEEK_SET) != 0
+      || fwrite(sl_x, 1, sizeof(sl_x), fp) != sizeof(sl_x))
+    goto out;
+  fclose(fp);
+
+  snprintf(psz_cue, sizeof(psz_cue), "%s.cue", psz_tmp);
+  fp = fopen(psz_cue, "w");
+  if (!fp || fprintf(fp, "FILE \"%s\" BINARY\n  TRACK 01 MODE1/2048\n"
+                     "    INDEX 01 00:00:00\n", psz_tmp) < 0)
+    goto out;
+  fclose(fp);
+  fp = NULL;
+
+  p_iso = iso9660_open_ext(psz_tmp, ISO_EXTENSION_ALL);
+  p_cdio = cdio_open(psz_cue, DRIVER_BINCUE);
+  if (p_iso && p_cdio
+      && has_symlink(iso9660_ifs_readdir(p_iso, "/"), "x")
+      && has_symlink(iso9660_fs_readdir(p_cdio, "/"), "x"))
+    ret = 0;
+
+out:
+  if (fp)
+    fclose(fp);
+  if (p_cdio)
+    cdio_destroy(p_cdio);
+  if (p_iso)
+    iso9660_close(p_iso);
+  if (*psz_cue)
+    remove(psz_cue);
+  remove(psz_tmp);
+  return ret;
+}
+
+/* The components of a link are separated where one SL entry ends and the
+   next begins, unless the component itself is continued or is the root. */
+static int
+check_split_symlink(void)
+{
+  static const struct {
+    uint8_t su[24];
+    unsigned len;
+    const char *psz_target;
+  } tests[] = {
+    { { 'S', 'L', 9, 1, 1, 0, 2, 'a', 'b', 'S', 'L', 8, 1, 0, 0, 1, 'c' },
+      17, "ab/c" },
+    { { 'S', 'L', 9, 1, 1, 1, 2, 'a', 'b', 'S', 'L', 8, 1, 0, 0, 1, 'c' },
+      17, "abc" },
+    { { 'S', 'L', 7, 1, 1, 8, 0, 'S', 'L', 8, 1, 0, 0, 1, 'c' },
+      15, "/c" },
+    { { 'S', 'L', 7, 1, 1, 4, 0, 'S', 'L', 8, 1, 0, 0, 1, 'c' },
+      15, "../c" },
+  };
+  unsigned i;
+
+  for (i = 0; i < sizeof(tests) / sizeof(tests[0]); i++) {
+    uint8_t dir[ISO_BLOCKSIZE] = {0};
+    char psz_tmp[64 + L_tmpnam];
+    iso9660_t *p_iso;
+    bool b_ok = false;
+
+    add_su_record(dir, add_root_dots(dir), 31, 0, 0, "L;1", 3,
+                  tests[i].su, tests[i].len);
+    if (write_test_image(psz_tmp, "libcdio-rr-split-XXXXXX", dir) == 0) {
+      p_iso = iso9660_open_ext(psz_tmp, ISO_EXTENSION_ALL);
+      if (p_iso) {
+        b_ok = has_symlink(iso9660_ifs_readdir(p_iso, "/"),
+                           tests[i].psz_target);
+        iso9660_close(p_iso);
+      }
+    }
+    remove(psz_tmp);
+    if (!b_ok) {
+      fprintf(stderr, "Did not read the link to %s\n", tests[i].psz_target);
+      return 1;
+    }
+  }
+  return 0;
+}
+
 /* An SL entry whose only component has an unknown flag stores nothing. */
 static int
 check_unknown_symlink_component(void)
@@ -1188,6 +1314,16 @@ main(int argc, const char *argv[])
   if (check_pn_dev_t_encoding() != 0) {
     fprintf(stderr, "A PN entry written as a dev_t was not decoded\n");
     return 20;
+  }
+
+  if (check_continuation() != 0) {
+    fprintf(stderr, "A Rock Ridge continuation block was not read\n");
+    return 21;
+  }
+
+  if (check_split_symlink() != 0) {
+    fprintf(stderr, "A symlink split over SL entries is wrong\n");
+    return 22;
   }
 
   return 0;
