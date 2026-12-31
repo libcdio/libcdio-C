@@ -30,6 +30,7 @@
 /mmc_write
 /nrg
 /osx
+/read_blocks
 /realpath
 /solaris
 /track

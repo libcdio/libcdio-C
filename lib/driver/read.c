@@ -66,12 +66,12 @@
                 (long int) i_lsn, (long int) end_lsn);                   \
       return DRIVER_OP_ERROR;                                            \
     }                                                                    \
-    /* Care is used in the expression below to be correct with */        \
-    /* respect to unsigned integers.                           */        \
-    if ( i_lsn + i_blocks > end_lsn + 1 ) {                              \
+    /* In 64 bits, as i_lsn can be negative: this must never make        \
+       i_blocks larger. */                                               \
+    if ( (int64_t) i_lsn + i_blocks > (int64_t) end_lsn + 1 ) {          \
       cdio_info("Request truncated to end disk; lsn: %ld, end lsn: %ld", \
                 (long int) i_lsn, (long int) end_lsn);                   \
-      i_blocks = end_lsn - i_lsn + 1;                                    \
+      i_blocks = (uint32_t) ((int64_t) end_lsn + 1 - i_lsn);             \
     }                                                                    \
   }
 

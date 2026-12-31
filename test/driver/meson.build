@@ -25,6 +25,7 @@ driver_tests = {
   'mmc_write': [],
   'nrg': ['helper.c'],
   'osx': [],
+  'read_blocks': [],
   'realpath': [],
   'solaris': [],
   'track': [],
