@@ -198,7 +198,7 @@ print_mmc_drive_level(CdIo_t *p_cdio)
 
   switch(mmc_level) {
   case CDIO_MMC_LEVEL_WEIRD:
-    printf("some nonstandard or degenerate set of MMC\n");
+    printf("MMC, but doesn't say which level\n");
     break;
   case CDIO_MMC_LEVEL_1:
     printf("MMC 1\n");
@@ -208,6 +208,15 @@ print_mmc_drive_level(CdIo_t *p_cdio)
     break;
   case CDIO_MMC_LEVEL_3:
     printf("MMC 3\n");
+    break;
+  case CDIO_MMC_LEVEL_4:
+    printf("MMC 4\n");
+    break;
+  case CDIO_MMC_LEVEL_5:
+    printf("MMC 5\n");
+    break;
+  case CDIO_MMC_LEVEL_6:
+    printf("MMC 6\n");
     break;
   case CDIO_MMC_LEVEL_NONE:
     printf("no MMC\n");

@@ -900,8 +900,103 @@ mmc_get_discmode( const CdIo_t *p_cdio )
   return CDIO_DISC_MODE_NO_INFO;
 }
 
+/* What a feature says a drive can do. i_mask is for the first byte after
+   the feature's header, with 0 for what having the feature says.
+
+   DVD+RW and DVD+R may be there for drives that only read them, which is
+   why their mask, and why the profile list isn't used. */
+static const struct {
+  uint16_t i_feature;
+  uint8_t  i_mask;
+  enum { CAP_READ, CAP_WRITE, CAP_MISC } e_kind;
+  uint32_t i_cap;
+} feature_caps[] = {
+  { CDIO_MMC_FEATURE_REMOVABLE_MEDIUM, 0x01,
+    CAP_MISC,  CDIO_DRIVE_CAP_MISC_LOCK },
+  { CDIO_MMC_FEATURE_REMOVABLE_MEDIUM, 0x08,
+    CAP_MISC,  CDIO_DRIVE_CAP_MISC_EJECT },
+  { CDIO_MMC_FEATURE_REMOVABLE_MEDIUM, 0x10,
+    CAP_MISC,  CDIO_DRIVE_CAP_MISC_CLOSE_TRAY },
+  { CDIO_MMC_FEATURE_MULTI_READ, 0,
+    CAP_READ,  CDIO_DRIVE_CAP_READ_CD_R | CDIO_DRIVE_CAP_READ_CD_RW },
+  { CDIO_MMC_FEATURE_CD_READ, 0,
+    CAP_READ,  CDIO_DRIVE_CAP_READ_CD_DA | CDIO_DRIVE_CAP_READ_MODE2_FORM1
+               | CDIO_DRIVE_CAP_READ_MODE2_FORM2 },
+  { CDIO_MMC_FEATURE_CD_READ, 0x02,
+    CAP_READ,  CDIO_DRIVE_CAP_READ_C2_ERRS },
+  { CDIO_MMC_FEATURE_DVD_READ, 0,
+    CAP_READ,  CDIO_DRIVE_CAP_READ_DVD_ROM },
+  { CDIO_MMC_FEATURE_DVD_PRW, 0x01,
+    CAP_WRITE, CDIO_DRIVE_CAP_WRITE_DVD_RPW },
+  { CDIO_MMC_FEATURE_DVD_PR, 0x01,
+    CAP_WRITE, CDIO_DRIVE_CAP_WRITE_DVD_PR },
+  { CDIO_MMC_FEATURE_CD_TAO, 0,
+    CAP_WRITE, CDIO_DRIVE_CAP_WRITE_CD_R },
+  { CDIO_MMC_FEATURE_CD_TAO, 0x02,
+    CAP_WRITE, CDIO_DRIVE_CAP_WRITE_CD_RW },
+  { CDIO_MMC_FEATURE_DVD_R_RW_WRITE, 0,
+    CAP_WRITE, CDIO_DRIVE_CAP_WRITE_DVD_R },
+  { CDIO_MMC_FEATURE_DVD_R_RW_WRITE, 0x02,
+    CAP_WRITE, CDIO_DRIVE_CAP_WRITE_DVD_RW },
+  { CDIO_MMC_FEATURE_CDDA_EXT_PLAY, 0,
+    CAP_READ,  CDIO_DRIVE_CAP_READ_AUDIO },
+  { CDIO_MMC_FEATURE_RT_STREAMING, 0x08,
+    CAP_MISC,  CDIO_DRIVE_CAP_MISC_SELECT_SPEED },
+};
+
+/* Add what the drive's features say it can do. Returns false, and adds
+   nothing, if it doesn't tell its features, as drives from before MMC-2
+   don't. */
+static bool
+add_feature_caps(const CdIo_t *p_cdio,
+                 /*in/out*/ cdio_drive_read_cap_t  *p_read_cap,
+                 /*in/out*/ cdio_drive_write_cap_t *p_write_cap,
+                 /*in/out*/ cdio_drive_misc_cap_t  *p_misc_cap)
+{
+  mmc_cdb_t cdb = {{0, }};
+  /* Older drives only heed the low byte of a length, so don't have it 0. */
+  uint8_t buf[2044] = { 0, };
+  uint32_t i_data;
+  unsigned int i_pos, i;
+
+  CDIO_MMC_SET_COMMAND(cdb.field, CDIO_MMC_GPCMD_GET_CONFIGURATION);
+  cdb.field[1] = CDIO_MMC_GET_CONF_ALL_FEATURES;
+  CDIO_MMC_SET_LEN16(cdb.field, 7, sizeof(buf));
+  if (DRIVER_OP_SUCCESS != mmc_run_cmd(p_cdio, mmc_timeout_ms, &cdb,
+                                       SCSI_MMC_DATA_READ, sizeof(buf), buf))
+    return false;
+
+  /* The length doesn't count its own 4 bytes. The drive may have more
+     than it was asked for, or say that all went well and send nothing. */
+  i_data = CDIO_MMC_GET_LEN32(buf);
+  i_data = i_data > sizeof(buf) - 4 ? sizeof(buf) : i_data + 4;
+  if (i_data < 8 + 4) return false;
+
+  for (i_pos = 8; i_pos + 4 <= i_data; i_pos += buf[i_pos + 3] + 4) {
+    const uint8_t *p = buf + i_pos;
+    const uint16_t i_feature = CDIO_MMC_GET_LEN16(p);
+    const uint8_t i_bits = p[3] > 0 && i_pos + 4 < i_data ? p[4] : 0;
+
+    for (i = 0; i < sizeof(feature_caps) / sizeof(feature_caps[0]); i++) {
+      if (feature_caps[i].i_feature != i_feature) continue;
+      if (feature_caps[i].i_mask && !(feature_caps[i].i_mask & i_bits))
+        continue;
+      switch (feature_caps[i].e_kind) {
+      case CAP_READ:  *p_read_cap  |= feature_caps[i].i_cap; break;
+      case CAP_WRITE: *p_write_cap |= feature_caps[i].i_cap; break;
+      case CAP_MISC:  *p_misc_cap  |= feature_caps[i].i_cap; break;
+      }
+    }
+  }
+  return true;
+}
+
 /**
-   Get drive capabilities for a device.
+   Get drive capabilities for a device, from its capabilities mode page
+   and its features. The page was last defined in MMC-3 and doesn't know
+   DVD-RW, DVD+R and DVD+RW, and newer drives may not have it. Drives
+   from before MMC-2 only have the page.
+
    @param p_cdio the CD object to be acted upon.
    @return the drive capabilities.
 */
@@ -920,6 +1015,10 @@ mmc_get_drive_cap (CdIo_t *p_cdio,
   int page = CDIO_MMC_ALL_PAGES;
 
   if ( ! p_cdio )  return;
+
+  *p_read_cap  = 0;
+  *p_write_cap = 0;
+  *p_misc_cap  = 0;
  retry:
 
   /* In the first run we run MODE SENSE 10 we are trying to get the
@@ -944,10 +1043,6 @@ mmc_get_drive_cap (CdIo_t *p_cdio,
     uint8_t *p;
     uint8_t *p_max = buf + 256;
 
-    *p_read_cap  = 0;
-    *p_write_cap = 0;
-    *p_misc_cap  = 0;
-
     /* set to first sense mask, and then walk through the masks */
     p = buf + 8;
     while( (p < &(buf[2+i_data])) && (p < p_max) )       {
@@ -968,8 +1063,11 @@ mmc_get_drive_cap (CdIo_t *p_cdio,
 	}
       p += (p[1] + 2);
     }
-  } else {
-    cdio_info("%s: %s\n", "error in MODE_SELECT", strerror(errno));
+  }
+
+  if (!add_feature_caps(p_cdio, p_read_cap, p_write_cap, p_misc_cap)
+      && DRIVER_OP_SUCCESS != i_status) {
+    cdio_info("%s: %s\n", "error in MODE_SENSE", strerror(errno));
     *p_read_cap  = CDIO_DRIVE_CAP_ERROR;
     *p_write_cap = CDIO_DRIVE_CAP_ERROR;
     *p_misc_cap  = CDIO_DRIVE_CAP_ERROR;
@@ -977,33 +1075,120 @@ mmc_get_drive_cap (CdIo_t *p_cdio,
   return;
 }
 
+/* Standard INQUIRY data: what every drive has, and what it takes to get
+   the version descriptors too. Don't ask for more than is needed: some
+   drives, and USB bridges in particular, fail or hang if asked for more
+   than 36 bytes, and older ones only heed the low byte of the length. */
+#define INQUIRY_LEN             36
+#define INQUIRY_DESCRIPTORS     58
+#define INQUIRY_DESCRIPTORS_LEN (INQUIRY_DESCRIPTORS + 8 * 2)
+
+/* The peripheral device type of CD, DVD and BD drives */
+#define INQUIRY_TYPE_MMC 0x05
+
+/* Get i_buf bytes of standard INQUIRY data. A drive can say that this
+   went well and send nothing, so check that there is something. */
+static bool
+get_inquiry(const CdIo_t *p_cdio, /*out*/ uint8_t *p_buf, uint8_t i_buf)
+{
+  mmc_cdb_t cdb = {{0, }};
+
+  memset(p_buf, 0, i_buf);
+  CDIO_MMC_SET_COMMAND(cdb.field, CDIO_MMC_GPCMD_INQUIRY);
+  cdb.field[4] = i_buf;
+  return DRIVER_OP_SUCCESS == mmc_run_cmd(p_cdio, mmc_timeout_ms, &cdb,
+                                          SCSI_MMC_DATA_READ, i_buf, p_buf)
+    /* The additional length doesn't count the 5 bytes up to it. */
+    && p_buf[4] + 5 >= INQUIRY_LEN;
+}
+
+/* Return the highest MMC level in the version descriptors, or
+   CDIO_MMC_LEVEL_WEIRD if there is none. */
+static cdio_mmc_level_t
+get_descriptors_level(const uint8_t *p_inquiry)
+{
+  /* A standard has 32 descriptors, one for each of its revisions. */
+  static const struct {
+    uint16_t i_descriptor;
+    cdio_mmc_level_t level;
+  } levels[] = {
+    { 0x04e0, CDIO_MMC_LEVEL_6 },
+    { 0x0420, CDIO_MMC_LEVEL_5 },
+    { 0x03a0, CDIO_MMC_LEVEL_4 },
+    { 0x02a0, CDIO_MMC_LEVEL_3 },
+    { 0x0240, CDIO_MMC_LEVEL_2 },
+    { 0x0140, CDIO_MMC_LEVEL_1 },
+  };
+  unsigned int i, j;
+
+  for (i = 0; i < sizeof(levels) / sizeof(levels[0]); i++)
+    for (j = INQUIRY_DESCRIPTORS; j < INQUIRY_DESCRIPTORS_LEN; j += 2)
+      if ((CDIO_MMC_GET_LEN16((p_inquiry + j)) & ~0x1f)
+          == levels[i].i_descriptor)
+        return levels[i].level;
+  return CDIO_MMC_LEVEL_WEIRD;
+}
+
+/* Tell whether a drive answers commands that only MMC has: GET
+   CONFIGURATION, or for drives older than that, MODE SENSE for the
+   capabilities page, which was last defined in MMC-3. */
+static bool
+answers_mmc(CdIo_t *p_cdio)
+{
+  mmc_cdb_t cdb = {{0, }};
+  uint8_t buf[256] = { 0, };
+  unsigned int i_page;
+
+  CDIO_MMC_SET_COMMAND(cdb.field, CDIO_MMC_GPCMD_GET_CONFIGURATION);
+  cdb.field[1] = CDIO_MMC_GET_CONF_NAMED_FEATURE;
+  cdb.field[3] = CDIO_MMC_FEATURE_CORE;
+  CDIO_MMC_SET_LEN16(cdb.field, 7, 16);
+  if (DRIVER_OP_SUCCESS == mmc_run_cmd(p_cdio, mmc_timeout_ms, &cdb,
+                                       SCSI_MMC_DATA_READ, 16, buf)
+      && CDIO_MMC_FEATURE_CORE == CDIO_MMC_GET_LEN16((buf + 8)))
+    return true;
+
+  /* The page is after a header and any block descriptors. */
+  memset(buf, 0, sizeof(buf));
+  if (DRIVER_OP_SUCCESS == mmc_mode_sense_10(p_cdio, buf, 128,
+                                             CDIO_MMC_CAPABILITIES_PAGE)) {
+    i_page = 8 + CDIO_MMC_GET_LEN16((buf + 6));
+    if (i_page < sizeof(buf)
+        && CDIO_MMC_CAPABILITIES_PAGE == (buf[i_page] & 0x3f))
+      return true;
+  }
+  memset(buf, 0, sizeof(buf));
+  if (DRIVER_OP_SUCCESS == mmc_mode_sense_6(p_cdio, buf, 128,
+                                            CDIO_MMC_CAPABILITIES_PAGE)) {
+    i_page = 4 + buf[3];
+    if (i_page < sizeof(buf)
+        && CDIO_MMC_CAPABILITIES_PAGE == (buf[i_page] & 0x3f))
+      return true;
+  }
+  return false;
+}
+
 /**
-   Get the MMC level supported by the device.
+   Get the MMC level that the device says it complies with.
 */
 cdio_mmc_level_t
 mmc_get_drive_mmc_cap(CdIo_t *p_cdio)
 {
-  uint8_t buf[256] = { 0, };
-  uint8_t len;
-  int rc = mmc_mode_sense(p_cdio, buf, sizeof(buf),
-			  CDIO_MMC_CAPABILITIES_PAGE);
+  uint8_t buf[INQUIRY_DESCRIPTORS_LEN];
 
-  if (DRIVER_OP_SUCCESS != rc) {
-    return CDIO_MMC_LEVEL_NONE;
-  }
+  if (!p_cdio || !p_cdio->op.run_mmc_cmd) return CDIO_MMC_LEVEL_NONE;
 
-  len = buf[1];
-  if (16 > len) {
-    return CDIO_MMC_LEVEL_WEIRD;
-  } else if (28 <= len) {
-    return CDIO_MMC_LEVEL_3;
-  } else if (24 <= len) {
-    return CDIO_MMC_LEVEL_2;
-  } else if (20 <= len) {
-    return CDIO_MMC_LEVEL_1;
-  } else {
-    return CDIO_MMC_LEVEL_WEIRD;
+  if (get_inquiry(p_cdio, buf, INQUIRY_LEN)) {
+    if (INQUIRY_TYPE_MMC != (buf[0] & 0x1f)) return CDIO_MMC_LEVEL_NONE;
+
+    /* Only ask for the descriptors if the drive says it has them. */
+    if (buf[4] + 5 >= INQUIRY_DESCRIPTORS_LEN
+        && get_inquiry(p_cdio, buf, INQUIRY_DESCRIPTORS_LEN)) {
+      const cdio_mmc_level_t level = get_descriptors_level(buf);
+      if (CDIO_MMC_LEVEL_WEIRD != level) return level;
+    }
   }
+  return answers_mmc(p_cdio) ? CDIO_MMC_LEVEL_WEIRD : CDIO_MMC_LEVEL_NONE;
 }
 
 /**
