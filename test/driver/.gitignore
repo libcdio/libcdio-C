@@ -19,6 +19,7 @@
 /follow_symlink
 /freebsd
 /gnu_linux
+/gnu_linux_mode2
 /haiku
 /logger
 /mmc_blocksize

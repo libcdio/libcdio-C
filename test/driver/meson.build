@@ -14,6 +14,7 @@ driver_tests = {
   'cdtext': [],
   'freebsd': [],
   'gnu_linux': ['helper.c'],
+  'gnu_linux_mode2': [],
   'haiku': [],
   'logger': [],
   'mmc_blocksize': [],
