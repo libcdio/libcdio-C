@@ -2086,8 +2086,10 @@ cdio_open_cue (const char *psz_cue_name)
   psz_bin_name = cdio_is_cuefile(psz_cue_name);
 
   if (NULL == psz_bin_name) {
-    cdio_error ("source name %s is not recognized as a CUE file",
-                psz_cue_name);
+    cdio_warn ("source name %s is not recognized as a CUE file",
+               psz_cue_name);
+    cdio_destroy(ret);
+    return NULL;
   }
 
   _set_arg_image (p_data, "cue", psz_cue_name);

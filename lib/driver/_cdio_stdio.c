@@ -225,7 +225,7 @@ _stdio_read(void *user_data, void *buf, size_t count)
   // Define a safe buffer size for _stdio_read
   const size_t MAX_ALLOWED_COUNT = 0x100000;
   if (count > MAX_ALLOWED_COUNT) {
-      cdio_error("Requested count exceeds maximum allowed value.\n");
+      cdio_warn("Requested count exceeds maximum allowed value.\n");
       return 0;
   }
 

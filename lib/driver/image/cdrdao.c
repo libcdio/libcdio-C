@@ -358,9 +358,9 @@ get_disc_last_lsn_cdrdao (void *p_user_data)
 	      - p_env->tocent[i_leadout-1].offset;
       }
     if (i_size < 0) {
-      cdio_error ("Disc data size too small for track specification in image %s",
+      cdio_warn ("Disc data size too small for track specification in image %s",
 		  p_env->gen.source_name);
-      return (lsn_t)i_size;
+      return -1;
     }
     if (check_track_is_blocksize_multiple(p_env->tocent[i_leadout-1].filename,
 					  i_leadout-1, i_size, i_blocksize)) {
