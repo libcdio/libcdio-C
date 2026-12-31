@@ -7,12 +7,12 @@
 /Makefile.in
 /abs_path
 /bincue
-/bincue
-/bincue_sessions
-/bincue_gaps
-/bincue_wave
 /bincue_*.d
+/bincue_decoder
 /bincue_files
+/bincue_gaps
+/bincue_sessions
+/bincue_wave
 /cdda
 /cdrdao
 /cdtext

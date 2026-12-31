@@ -35,6 +35,8 @@
 /testisom2f2
 /testisorr
 /testisorr_ce
+/check_iso_long_path.sh
+/testisom2f2
 /testlinux
 /testmmccaps
 /testnrg
@@ -42,4 +44,6 @@
 /testsolaris
 /testtoc
 /testudf
+/testudf_ad
+/testudf_bad_fid
 /testudf_efe
