@@ -618,18 +618,30 @@ driver_return_code_t mmc_audio_get_volume (CdIo_t *p_cdio,  /*out*/
   CDIO_PUBLIC discmode_t mmc_get_discmode( const CdIo_t *p_cdio );
 
 
+  /** The MMC standard that a drive says it complies with. */
   typedef enum {
-    CDIO_MMC_LEVEL_WEIRD,
+    CDIO_MMC_LEVEL_WEIRD,       /**< an MMC drive that doesn't say which */
     CDIO_MMC_LEVEL_1,
     CDIO_MMC_LEVEL_2,
     CDIO_MMC_LEVEL_3,
-    CDIO_MMC_LEVEL_NONE
+    CDIO_MMC_LEVEL_NONE,        /**< not an MMC drive, or it didn't answer;
+                                   also for disk images */
+    CDIO_MMC_LEVEL_4,
+    CDIO_MMC_LEVEL_5,
+    CDIO_MMC_LEVEL_6
   } cdio_mmc_level_t;
 
   /**
-    Get the MMC level supported by the device.
+    Get the MMC level that the device says it complies with, the highest
+    if there are several.
+
+    Many drives comply with MMC but don't say with which level, and give
+    CDIO_MMC_LEVEL_WEIRD. To find out what a drive can do, use
+    mmc_get_drive_cap(), or look at its features with
+    mmc_get_configuration(), instead.
+
     @param p_cdio the CD object to be acted upon.
-    @return MMC level supported by the device.
+    @return MMC level that the device says it complies with.
   */
   CDIO_PUBLIC cdio_mmc_level_t mmc_get_drive_mmc_cap(CdIo_t *p_cdio);
 
