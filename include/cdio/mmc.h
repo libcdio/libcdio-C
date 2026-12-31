@@ -783,7 +783,6 @@ driver_return_code_t mmc_audio_get_volume (CdIo_t *p_cdio,  /*out*/
 
   /**
       Read sectors using SCSI-MMC GPCMD_READ_CD.
-      Can read only up to 25 blocks.
   */
   CDIO_PUBLIC driver_return_code_t mmc_read_sectors ( const CdIo_t *p_cdio, void *p_buf,
                                           lsn_t i_lsn,  int read_sector_type,
