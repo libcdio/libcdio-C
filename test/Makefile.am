@@ -72,6 +72,12 @@ check_iso_long_path.sh: @abs_top_builddir@/example/extract$(EXEEXT)
 
 check_PROGRAMS = $(hack)
 
+if ENABLE_CXX_BINDINGS
+check_PROGRAMS += testcdtextpp
+testcdtextpp_SOURCES = testcdtextpp.cpp
+testcdtextpp_LDADD = $(LIBCDIOPP_LIBS) $(LIBCDIO_LIBS) $(LTLIBICONV)
+endif
+
 check_DATA = vcd_demo.right vcd_demo_vcdinfo.right \
 	     videocd.right multiextent.right \
 	     cdda.right cdda_4_5.right deep_directory.right \

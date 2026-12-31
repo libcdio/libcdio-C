@@ -103,17 +103,23 @@ void possible_throw_device_exception(driver_return_code_t drc);
 class CdioCDText
 {
 public:
-  CdioCDText(cdtext_t *cdtext)
+  /* Create an object owned by this wrapper. */
+  CdioCDText()
+    : p_cdtext(cdtext_init()), owns_cdtext(true)
   {
-    if (NULL == cdtext)
-      cdtext = cdtext_init();
+  }
 
-    p_cdtext = cdtext;
+  /* Borrow cdtext, including NULL. Its owner must keep it alive while
+     this wrapper is used. */
+  explicit CdioCDText(cdtext_t *cdtext)
+    : p_cdtext(cdtext), owns_cdtext(false)
+  {
   }
 
   ~CdioCDText()
   {
-    cdtext_destroy(p_cdtext);
+    if (owns_cdtext)
+      cdtext_destroy(p_cdtext);
     p_cdtext = (cdtext_t *) NULL;
   }
 
@@ -121,7 +127,11 @@ public:
 #include "cdtext.hpp"
 
 private:
+  CdioCDText(const CdioCDText &);
+  CdioCDText &operator=(const CdioCDText &);
+
   cdtext_t *p_cdtext;
+  bool owns_cdtext;
 };
 
 /** A class relating to tracks. A track object basically saves device

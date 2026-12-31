@@ -55,6 +55,15 @@ foreach name, p : test_programs
   )
 endforeach
 
+if enable_cxx
+  exe = executable('testcdtextpp', 'testcdtextpp.cpp',
+    cpp_args: test_c_args,
+    include_directories: test_inc,
+    dependencies: libcdiopp_dep,
+  )
+  test('testcdtextpp', exe, suite: 'lib')
+endif
+
 # With default_library=both, dependency(..., static: true) must give
 # programs the static libraries, and static: false the shared ones (see
 # build_both in the top meson.build).
