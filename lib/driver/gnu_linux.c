@@ -965,6 +965,8 @@ read_audio_sectors_linux (void *p_user_data, void *p_buf, lsn_t i_lsn,
 
 /* Packet driver to read mode2 sectors.
    Can read only up to 25 blocks.
+   READ(10) gives the M2RAW_SECTOR_SIZE bytes after the header. READ CD gives
+   all of each sector, see _read_mode2_sector_linux().
 */
 static driver_return_code_t
 _read_mode2_sectors_mmc (_img_private_t *p_env, void *p_buf, lba_t lba,
@@ -999,8 +1001,8 @@ _read_mode2_sectors_mmc (_img_private_t *p_env, void *p_buf, lba_t lba,
     return retval;
   } else {
 
-    cdb.field[1] = 0; /* sector size mode2 */
-    cdb.field[9] = 0x58; /* 2336 mode2 */
+    cdb.field[1] = 0; /* any type of sector */
+    cdb.field[9] = 0xf8; /* all of it, but for the C2 errors */
 
     CDIO_MMC_SET_COMMAND(cdb.field, CDIO_MMC_GPCMD_READ_CD);
     CDIO_MMC_SET_READ_LENGTH24(cdb.field, i_blocks);
@@ -1008,7 +1010,7 @@ _read_mode2_sectors_mmc (_img_private_t *p_env, void *p_buf, lba_t lba,
     return run_mmc_cmd_linux (p_env, 0,
                               mmc_get_cmd_len(cdb.field[0]), &cdb,
                               SCSI_MMC_DATA_READ,
-                              M2RAW_SECTOR_SIZE * i_blocks, p_buf);
+                              CDIO_CD_FRAMESIZE_RAW * i_blocks, p_buf);
   }
 }
 
@@ -1016,13 +1018,15 @@ static driver_return_code_t
 _read_mode2_sectors (_img_private_t *p_env, void *p_buf, lba_t lba,
                      uint32_t i_blocks, bool b_read_10)
 {
+  const unsigned int i_size
+    = b_read_10 ? M2RAW_SECTOR_SIZE : CDIO_CD_FRAMESIZE_RAW;
   unsigned int l = 0;
   int retval = 0;
 
   while (i_blocks > 0)
     {
       const unsigned i_blocks2 = (i_blocks > 25) ? 25 : i_blocks;
-      void *p_buf2 = ((char *)p_buf ) + (l * M2RAW_SECTOR_SIZE);
+      void *p_buf2 = ((char *)p_buf ) + (l * i_size);
 
       retval |= _read_mode2_sectors_mmc (p_env, p_buf2, lba + l,
                                          i_blocks2, b_read_10);
@@ -1079,7 +1083,11 @@ static driver_return_code_t
 _read_mode2_sector_linux (void *p_user_data, void *p_data, lsn_t lsn,
                           bool b_form2)
 {
-  char buf[M2RAW_SECTOR_SIZE] = { 0, };
+  static const uint8_t sync[CDIO_CD_SYNC_SIZE] =
+    { 0, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0 };
+  /* All of a sector, and what comes after its header */
+  char buf[CDIO_CD_FRAMESIZE_RAW] = { 0, };
+  char *const p_m2raw = buf + CDIO_CD_SYNC_SIZE + CDIO_CD_HEADER_SIZE;
   struct cdrom_msf *msf = (struct cdrom_msf *) &buf;
   msf_t _msf;
 
@@ -1101,7 +1109,10 @@ _read_mode2_sector_linux (void *p_user_data, void *p_data, lsn_t lsn,
     case _AM_IOCTL:
     case _AM_MMC_RDWR:
     case _AM_MMC_RDWR_EXCL:
-      if (ioctl (p_env->gen.fd, CDROMREADMODE2, &buf) == -1)
+      /* Not CDROMREADMODE2: it has room for M2RAW_SECTOR_SIZE bytes, but
+         takes any type of sector. For an audio sector the drive then has
+         more to send, and a USB drive hung after such a read. */
+      if (ioctl (p_env->gen.fd, CDROMREADRAW, &buf) == -1)
         {
           perror ("ioctl()");
           return 1;
@@ -1111,7 +1122,9 @@ _read_mode2_sector_linux (void *p_user_data, void *p_data, lsn_t lsn,
 
     case _AM_READ_CD:
     case _AM_READ_10:
-      if (_read_mode2_sectors (p_env, buf, lsn, 1,
+      if (_read_mode2_sectors (p_env,
+                               p_env->access_mode == _AM_READ_10
+                               ? p_m2raw : buf, lsn, 1,
                                (p_env->access_mode == _AM_READ_10)))
         {
           perror ("ioctl()");
@@ -1123,7 +1136,7 @@ _read_mode2_sector_linux (void *p_user_data, void *p_data, lsn_t lsn,
             }
           else
             {
-              cdio_info ("READ_10 failed; switching to ioctl(CDROMREADMODE2) mode...");
+              cdio_info ("READ_10 failed; switching to ioctl(CDROMREADRAW) mode...");
               p_env->access_mode = _AM_IOCTL;
               goto retry;
             }
@@ -1132,10 +1145,17 @@ _read_mode2_sector_linux (void *p_user_data, void *p_data, lsn_t lsn,
       break;
     }
 
+  /* READ(10) doesn't read audio sectors, nor give the sync bytes. */
+  if (p_env->access_mode != _AM_READ_10
+      && 0 != memcmp (buf, sync, sizeof (sync))) {
+    cdio_info ("sector %ld is not a data sector", (long int) lsn);
+    return DRIVER_OP_ERROR;
+  }
+
   if (b_form2)
-    memcpy (p_data, buf, M2RAW_SECTOR_SIZE);
+    memcpy (p_data, p_m2raw, M2RAW_SECTOR_SIZE);
   else
-    memcpy (((char *)p_data), buf + CDIO_CD_SUBHEADER_SIZE, CDIO_CD_FRAMESIZE);
+    memcpy (p_data, p_m2raw + CDIO_CD_SUBHEADER_SIZE, CDIO_CD_FRAMESIZE);
 
   return DRIVER_OP_SUCCESS;
 }
