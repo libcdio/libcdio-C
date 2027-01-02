@@ -1342,13 +1342,31 @@ mmc_read_sectors ( const CdIo_t *p_cdio, void *p_buf, lsn_t i_lsn,
   mmc_cdb_t cdb = {{0, }};
 
   /* Some USB drives hang on transfers larger than 64 KiB.
-     Limit each command to 25 raw sectors (58,800 bytes). */
-  const uint32_t max_blocks = 25;
+     Normally limit each command to 25 raw sectors (58,800 bytes). */
+  uint32_t max_blocks = 25;
+  unsigned int blocksize = CDIO_CD_FRAMESIZE_RAW;
   uint8_t *data = p_buf;
   uint32_t lba = i_lsn;
 
   if (!p_cdio) return DRIVER_OP_UNINIT;
   if (!p_cdio->op.run_mmc_cmd ) return DRIVER_OP_UNSUPPORTED;
+
+  /* READ CD omits the sync bytes for data sectors. Use the actual
+     sector size to place the next chunk, keeping room for raw sectors. */
+  if (i_blocks > max_blocks) {
+    if (CDIO_MMC_READ_TYPE_ANY == sector_type) {
+      const track_t track = cdio_get_track(p_cdio, i_lsn);
+      const track_format_t format =
+        (track >= CDIO_CD_MIN_TRACK_NO && track <= CDIO_CD_MAX_TRACKS)
+        ? cdio_get_track_format(p_cdio, track) : TRACK_FORMAT_ERROR;
+
+      if (TRACK_FORMAT_ERROR == format)
+        max_blocks = i_blocks; /* Keep a single command if the size is unknown. */
+      else if (TRACK_FORMAT_AUDIO != format)
+        blocksize -= CDIO_CD_SYNC_SIZE;
+    } else if (CDIO_MMC_READ_TYPE_CDDA != sector_type)
+      blocksize -= CDIO_CD_SYNC_SIZE;
+  }
 
   CDIO_MMC_SET_COMMAND(cdb.field, CDIO_MMC_GPCMD_READ_CD);
   CDIO_MMC_SET_READ_TYPE    (cdb.field, sector_type);
@@ -1369,7 +1387,7 @@ mmc_read_sectors ( const CdIo_t *p_cdio, void *p_buf, lsn_t i_lsn,
 
     i_blocks -= blocks;
     lba += blocks;
-    data += size;
+    data += blocksize * blocks;
   }
   return DRIVER_OP_SUCCESS;
 }
