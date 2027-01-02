@@ -951,9 +951,7 @@ is_cdrom_linux(const char *drive, char *mnttype)
   return(is_cd);
 }
 
-/* MMC driver to read audio sectors.
-   Can read only up to 25 blocks.
-*/
+/* MMC driver to read audio sectors. */
 static driver_return_code_t
 read_audio_sectors_linux (void *p_user_data, void *p_buf, lsn_t i_lsn,
                            uint32_t i_blocks)
